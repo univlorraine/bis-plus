@@ -241,7 +241,12 @@ cmd_stop() {
 
 cmd_restart() {
     log_info "Redémarrage des services..."
-    $DOCKER_CMD restart
+    # airflow-init est un conteneur one-shot (il se termine après init) :
+    # le redémarrer ne fait rien d'utile et peut échouer sur un bind-mount
+    # WSL2 devenu obsolète (bug connu de Docker Desktop). On l'exclut.
+    local services
+    services=$($DOCKER_CMD config --services | grep -v '^airflow-init$')
+    $DOCKER_CMD restart $services
     log_success "Services redémarrés"
 }
 
@@ -817,7 +822,7 @@ except Exception as e:
     log_info "Test de la connexion '$conn_id'..."
 
     local conn_json
-    conn_json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections get "$conn_id" --output json 2>/dev/null)
+    conn_json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections get "$conn_id" --output json 2>/dev/null | tail -n 1)
     if [[ $? -ne 0 ]] || [[ -z "$conn_json" ]]; then
         log_error "Connexion '$conn_id' introuvable ou erreur Airflow"
         return 1
@@ -1322,6 +1327,7 @@ _get_airflow_conn() {
     # $field passé en sys.argv[1] — jamais interpolé dans le code Python
     $DOCKER_CMD exec -T airflow-apiserver airflow connections get "$conn_id" \
         --output json 2>/dev/null \
+        | tail -n 1 \
         | python3 -c "import json,sys; d=json.load(sys.stdin); r=d[0] if isinstance(d,list) else d; print(r.get(sys.argv[1]) or '')" "$field"
 }
 
@@ -1332,7 +1338,7 @@ _get_airflow_conn() {
 _load_pg_creds() {
     local _json _parsed
     _json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections get postgres_data \
-        --output json 2>/dev/null)
+        --output json 2>/dev/null | tail -n 1)
 
     # Parse tous les champs en un seul appel Python (séparateur \x1f)
     _parsed=$(echo "$_json" | python3 -c "
