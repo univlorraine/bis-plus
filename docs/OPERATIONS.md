@@ -466,6 +466,8 @@ localement.
   d'import.
 - MailHog n'envoie rien, il stocke uniquement. Pour vider la boîte :
   bouton "Delete all messages".
+- Script de test rapide : `./scripts/dev/test_email.sh` (vérifie la config SMTP
+  réellement utilisée — Variables Airflow, pas `airflow.cfg` — et envoie un email de test).
 
 ### 3.14 Sauvegarder la base métier
 
@@ -1069,6 +1071,12 @@ docker compose ps mailhog
 ./manage.sh var-get smtp_use_tls
 ./manage.sh var-get amue_report_recipients
 ```
+
+**Sujet d'email incorrect ou à adapter** : les sujets sont surchargeables site par site
+via des variables `{amue|ecc}_mail_subject_*` (voir
+[docs/fonctionnement.md](fonctionnement.md#notifications-par-email) pour la liste
+complète et les placeholders). Une variable absente ou mal formée retombe automatiquement
+sur le sujet par défaut — pas de risque de bloquer l'envoi.
 
 ### 5.11 Remettre tout à plat en cas de doute
 

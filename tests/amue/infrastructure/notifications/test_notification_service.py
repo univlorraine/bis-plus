@@ -296,6 +296,23 @@ class TestNotificationService:
         assert '[ERREUR]' in subject
         assert 'test_dag' in subject
 
+    @patch('amue.infrastructure.notifications.notifier.VarMgr')
+    @patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
+    def test_build_error_subject_override(self, mock_email_varmgr, mock_notifier_varmgr):
+        """La variable Airflow amue_mail_subject_error surcharge le sujet par défaut."""
+        mock_notifier_varmgr.get.side_effect = lambda key, default=None: default
+        mock_email_varmgr.get.side_effect = lambda key, default=None: (
+            'Alerte perso pour {dag_id}' if key == 'amue_mail_subject_error' else default
+        )
+
+        from amue.infrastructure.notifications.notifier import NotificationService
+
+        service = NotificationService()
+
+        subject = service._build_error_subject({'dag_id': 'test_dag'})
+
+        assert subject == 'Alerte perso pour test_dag'
+
 
 class TestNotificationTemplates:
     """Tests pour NotificationTemplates"""

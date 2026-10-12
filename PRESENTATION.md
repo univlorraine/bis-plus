@@ -306,6 +306,7 @@ Point d'entrée unique pour toutes les opérations du projet :
 | `smtp_sender_name` | `Airflow` | Nom affiché comme expéditeur dans les emails |
 | `amue_sync_schedule` | `0 6 * * *` | Cron synchronisation Blue/Green |
 | `amue_monitor_schedule` | `0 22 * * *` | Cron monitoring API |
+| `{amue\|ecc}_mail_subject_*` | sujet par défaut | Sujets d'email personnalisables (9 notifications, voir [docs/fonctionnement.md](docs/fonctionnement.md#notifications-par-email)) |
 
 Liste complète : `config/airflow_variables.json`.
 

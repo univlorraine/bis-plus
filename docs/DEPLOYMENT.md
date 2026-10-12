@@ -202,6 +202,16 @@ Variables importantes à personnaliser :
 | `smtp_port` | Port SMTP | `1025` | `587` |
 | `smtp_mail_from` | Expéditeur emails | `airflow@amue.local` | `amue@univ.fr` |
 | `smtp_use_tls` | TLS SMTP | `false` | `true` |
+| `{amue\|ecc}_mail_subject_error` | Sujet personnalisé — erreur import (optionnel) | sujet par défaut | `"[ERREUR] {dag_id} - {date}"` |
+| `{amue\|ecc}_mail_subject_success` | Sujet personnalisé — succès import (optionnel) | sujet par défaut | `"[OK] {dag_id} - {tables_count} tables"` |
+| `{amue\|ecc}_mail_subject_sync` | Sujet personnalisé — synchro blue/green (optionnel) | sujet par défaut | — |
+| `{amue\|ecc}_mail_subject_rollback` | Sujet personnalisé — rollback blue/green (optionnel) | sujet par défaut | — |
+| `{amue\|ecc}_mail_subject_refresh_views` | Sujet personnalisé — rafraîchissement vues (optionnel) | sujet par défaut | — |
+| `{amue\|ecc}_mail_subject_switch_views_ko` | Sujet personnalisé — alerte vues custom KO (optionnel) | sujet par défaut | — |
+| `{amue\|ecc}_mail_subject_setup_error` | Sujet personnalisé — anomalie setup (optionnel) | sujet par défaut | — |
+
+> Liste complète des placeholders disponibles pour chaque `*_mail_subject_*` :
+> voir [docs/fonctionnement.md](fonctionnement.md#notifications-par-email).
 
 ### Configuration des tables
 

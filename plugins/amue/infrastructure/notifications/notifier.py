@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any, Dict, List
 
 from common.infrastructure.notifications.base_notifier import BaseNotificationService, _TZ_PARIS
+from common.infrastructure.notifications.subject_template import render_subject
 from amue.infrastructure.notifications.templates import NotificationTemplates
 from common.infrastructure.config.airflow_helpers import AirflowVariableManager as VarMgr
 
@@ -34,14 +35,31 @@ class NotificationService(BaseNotificationService):
         return recipients
 
     def _build_error_subject(self, context: Dict[str, Any]) -> str:
-        """Construit le sujet de l'email d'erreur."""
+        """Construit le sujet de l'email d'erreur (surchargeable via la variable
+        Airflow `amue_mail_subject_error`, gabarit `str.format`)."""
         date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
         dag_id = context.get('dag_id', 'unknown')
-        return f"[ERREUR] Import AMUE - {dag_id} - {date_str}"
+        fallback = f"[ERREUR] Import AMUE - {dag_id} - {date_str}"
+        return render_subject(
+            'amue_mail_subject_error',
+            {'dag_id': dag_id, 'date': date_str},
+            fallback,
+        )
 
     def _build_success_subject(self, context: Dict[str, Any]) -> str:
-        """Construit le sujet de l'email de succès."""
+        """Construit le sujet de l'email de succès (surchargeable via la variable
+        Airflow `amue_mail_subject_success`, gabarit `str.format`)."""
         date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
         tables_count = len(context.get('tables_imported', []))
         total_rows = context.get('total_rows', 0)
-        return f"[SUCCÈS] Import AMUE - {tables_count} table(s) - {total_rows:,} nouvelles lignes - {date_str}"
+        fallback = f"[SUCCÈS] Import AMUE - {tables_count} table(s) - {total_rows:,} nouvelles lignes - {date_str}"
+        return render_subject(
+            'amue_mail_subject_success',
+            {
+                'dag_id': context.get('dag_id', 'unknown'),
+                'tables_count': tables_count,
+                'total_rows': total_rows,
+                'date': date_str,
+            },
+            fallback,
+        )

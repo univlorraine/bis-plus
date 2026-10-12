@@ -53,10 +53,13 @@ log_success "Services OK"
 log_info "Étape 2/4: Vérification configuration SMTP"
 
 # Affiche la configuration actuelle
-log_info "Configuration SMTP actuelle:"
-$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow config get-value smtp smtp_host" || echo "  smtp_host: non configuré"
-$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow config get-value smtp smtp_port" || echo "  smtp_port: non configuré"
-$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow config get-value smtp smtp_mail_from" || echo "  smtp_mail_from: non configuré"
+# NB: EmailConfig.from_airflow_variables() (common/infrastructure/notifications/email_service.py)
+# lit ces réglages depuis les Variables Airflow, pas depuis airflow.cfg [smtp] — on vérifie
+# donc la même source que celle réellement utilisée à l'envoi.
+log_info "Configuration SMTP actuelle (Variables Airflow):"
+$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow variables get smtp_host" || echo "  smtp_host: non configuré (défaut: mailhog)"
+$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow variables get smtp_port" || echo "  smtp_port: non configuré (défaut: 1025)"
+$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow variables get smtp_mail_from" || echo "  smtp_mail_from: non configuré (défaut: airflow@amue.local)"
 
 echo ""
 
@@ -199,8 +202,8 @@ Prochaines étapes:
    ./manage.sh trigger amue_multi_table_import
 
 4. Configuration pour production:
-   - Éditez: config/airflow.cfg partie [smtp]
-   - Ou définissez les variables d'environnement dans docker-compose.yml
+   - Définissez les Variables Airflow smtp_host / smtp_port / smtp_mail_from / smtp_use_tls / ...
+     (UI Airflow > Admin > Variables, ou ./manage.sh, ou lors de ./scripts/install/quick_setup.sh)
 
 EOF
 

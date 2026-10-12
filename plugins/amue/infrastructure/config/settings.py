@@ -70,6 +70,39 @@ OPTIONNELLES (avec valeurs par défaut) :
                                 Ex: "admin@example.com,backup@example.com"
                                 Défaut: "admin@example.com"
 
+  amue_mail_subject_error        Gabarit du sujet de l'email d'erreur d'import (str.format)
+                                Placeholders: {dag_id}, {date}
+                                Défaut: "[ERREUR] Import AMUE - {dag_id} - {date}"
+
+  amue_mail_subject_success      Gabarit du sujet de l'email de succès d'import
+                                Placeholders: {dag_id}, {tables_count}, {total_rows}, {date}
+                                Défaut: "[SUCCÈS] Import AMUE - {tables_count} table(s) - {total_rows} nouvelles lignes - {date}"
+
+  amue_mail_subject_sync         Gabarit du sujet de l'email de synchronisation blue/green
+                                Placeholders: {system}, {tables_synced}, {tables_failed}, {suffix}, {date}, {source}, {target}
+                                Défaut: "[SUCCÈS] Synchronisation AMUE — {tables_synced} table(s){suffix} — {date}"
+
+  amue_mail_subject_rollback     Gabarit du sujet de l'email de rollback blue/green
+                                Placeholders: {system}, {previous}, {new_active}, {date}
+                                Défaut: "[SUCCÈS] Rollback AMUE — {previous} → {new_active} — {date}"
+
+  amue_mail_subject_refresh_views  Gabarit du sujet de l'email de rafraîchissement des vues
+                                Placeholders: {system}, {ok}, {ko}, {suffix}, {target_schema}, {date}
+                                Défaut: "[SUCCÈS] Rafraîchissement vues AMUE — {ok} vue(s){suffix} → {target_schema} — {date}"
+
+  amue_mail_subject_switch_views_ko  Gabarit du sujet de l'alerte vues custom KO au switch
+                                Placeholders: {system}, {ko}, {target_schema}, {date}
+                                Défaut: "[ALERTE] Import AMUE — {ko} vue(s) custom KO → {target_schema} — {date}"
+
+  amue_mail_subject_setup_error   Gabarit du sujet de l'alerte d'anomalie setup
+                                Placeholders: {system}, {tables_blocked}, {tables_error}, {date}
+                                Défaut: "[ALERTE] Setup AMUE — {tables_blocked} bloquée(s), {tables_error} erreur(s) — {date}"
+
+                                Toutes ces variables sont optionnelles : si absentes ou si le
+                                gabarit contient un placeholder invalide, le sujet par défaut
+                                est utilisé (aucune régression, voir
+                                common/infrastructure/notifications/subject_template.py).
+
 VARIABLES INTERNES (gérées automatiquement) :
 ---------------------------------------------
   amue_last_successful_run      Date ISO du dernier import réussi

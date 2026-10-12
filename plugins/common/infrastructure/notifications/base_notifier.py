@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from common.infrastructure.notifications.email_service import Email, EmailService
+from common.infrastructure.notifications.subject_template import render_subject
 
 _TZ_PARIS = ZoneInfo('Europe/Paris')
 
@@ -196,9 +197,22 @@ class BaseNotificationService:
             'tables_detail': tables_detail,
         }
         suffix = ' (partiel)' if tables_failed > 0 else ''
-        subject = (
+        fallback_subject = (
             f"[SUCCÈS] Synchronisation {self.SYSTEM_NAME}"
             f" — {tables_synced} table(s){suffix} — {date_str}"
+        )
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_sync',
+            {
+                'system': self.SYSTEM_NAME,
+                'tables_synced': tables_synced,
+                'tables_failed': tables_failed,
+                'suffix': suffix,
+                'date': date_str,
+                'source': source,
+                'target': target,
+            },
+            fallback_subject,
         )
         html_content = self.TEMPLATES_CLASS.render_sync_success(context)
         email = Email(to=self.recipients, subject=subject, html_content=html_content)
@@ -219,9 +233,19 @@ class BaseNotificationService:
             'previous_schema': previous,
             'new_schema': new_active,
         }
-        subject = (
+        fallback_subject = (
             f"[SUCCÈS] Rollback {self.SYSTEM_NAME}"
             f" — {previous} → {new_active} — {date_str}"
+        )
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_rollback',
+            {
+                'system': self.SYSTEM_NAME,
+                'previous': previous,
+                'new_active': new_active,
+                'date': date_str,
+            },
+            fallback_subject,
         )
         html_content = self.TEMPLATES_CLASS.render_rollback_success(context)
         email = Email(to=self.recipients, subject=subject, html_content=html_content)
@@ -248,9 +272,21 @@ class BaseNotificationService:
             'files_failed': data.get('files_failed', []),
         }
         suffix = ' (partiel)' if ko > 0 else ''
-        subject = (
+        fallback_subject = (
             f"[SUCCÈS] Rafraîchissement vues {self.SYSTEM_NAME}"
             f" — {ok} vue(s){suffix} → {target_schema} — {date_str}"
+        )
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_refresh_views',
+            {
+                'system': self.SYSTEM_NAME,
+                'ok': ok,
+                'ko': ko,
+                'suffix': suffix,
+                'target_schema': target_schema,
+                'date': date_str,
+            },
+            fallback_subject,
         )
         html_content = self.TEMPLATES_CLASS.render_refresh_views_success(context)
         email = Email(to=self.recipients, subject=subject, html_content=html_content)
@@ -272,9 +308,19 @@ class BaseNotificationService:
             'ko': ko,
             'files_failed': data.get('files_failed', []),
         }
-        subject = (
+        fallback_subject = (
             f"[ALERTE] Import {self.SYSTEM_NAME}"
             f" — {ko} vue(s) custom KO → {target_schema} — {date_str}"
+        )
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_switch_views_ko',
+            {
+                'system': self.SYSTEM_NAME,
+                'ko': ko,
+                'target_schema': target_schema,
+                'date': date_str,
+            },
+            fallback_subject,
         )
         html_content = self.TEMPLATES_CLASS.render_switch_custom_views_ko(context)
         email = Email(to=self.recipients, subject=subject, html_content=html_content)
@@ -295,10 +341,20 @@ class BaseNotificationService:
             'tables_blocked': tables_blocked,
             'tables_error': tables_error,
         }
-        subject = (
+        fallback_subject = (
             f"[ALERTE] Setup {self.SYSTEM_NAME}"
             f" — {len(tables_blocked)} bloquée(s)"
             f", {len(tables_error)} erreur(s) — {date_str}"
+        )
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_setup_error',
+            {
+                'system': self.SYSTEM_NAME,
+                'tables_blocked': len(tables_blocked),
+                'tables_error': len(tables_error),
+                'date': date_str,
+            },
+            fallback_subject,
         )
         html_content = self.TEMPLATES_CLASS.render_setup_error(context)
         email = Email(to=self.recipients, subject=subject, html_content=html_content)

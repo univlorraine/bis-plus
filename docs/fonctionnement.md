@@ -273,6 +273,23 @@ Chaque DAG (import, setup, sync, rollback, refresh) envoie un email HTML de fin 
 
 Destinataires configurés via `amue_report_recipients` (DAGs AMUE) et `ecc_report_recipients` (DAG ECC).
 
+**Sujets personnalisables** : chaque notification a un sujet par défaut, surchargeable
+site par site via une variable Airflow (gabarit `str.format`). Si la variable est absente
+ou si le gabarit contient un placeholder invalide, le sujet par défaut est utilisé —
+aucune régression possible en configurant mal une variable.
+
+| Notification | Variable (AMUE / ECC) | Placeholders |
+|---|---|---|
+| Erreur import | `amue_mail_subject_error` / `ecc_mail_subject_error` | `{dag_id}`, `{date}` |
+| Succès import | `amue_mail_subject_success` / `ecc_mail_subject_success` | `{dag_id}`, `{tables_count}`, `{total_rows}`, `{date}` |
+| Synchronisation blue/green | `amue_mail_subject_sync` / `ecc_mail_subject_sync` | `{system}`, `{tables_synced}`, `{tables_failed}`, `{suffix}`, `{date}`, `{source}`, `{target}` |
+| Rollback blue/green | `amue_mail_subject_rollback` / `ecc_mail_subject_rollback` | `{system}`, `{previous}`, `{new_active}`, `{date}` |
+| Rafraîchissement des vues | `amue_mail_subject_refresh_views` / `ecc_mail_subject_refresh_views` | `{system}`, `{ok}`, `{ko}`, `{suffix}`, `{target_schema}`, `{date}` |
+| Vues custom KO (switch) | `amue_mail_subject_switch_views_ko` / `ecc_mail_subject_switch_views_ko` | `{system}`, `{ko}`, `{target_schema}`, `{date}` |
+| Anomalie setup | `amue_mail_subject_setup_error` / `ecc_mail_subject_setup_error` | `{system}`, `{tables_blocked}`, `{tables_error}`, `{date}` |
+
+Implémentation : `common/infrastructure/notifications/subject_template.py`.
+
 ---
 
 ## Retry API (AMUE)

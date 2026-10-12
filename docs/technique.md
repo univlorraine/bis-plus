@@ -64,6 +64,7 @@ plugins/common/                    # Socle partagé AMUE + ECC
 │   │   ├── base_notifier.py       # BaseNotifier (interface d'envoi email)
 │   │   ├── base_templates.py      # BaseTemplates (CSS + helpers HTML partagés)
 │   │   ├── email_service.py       # EmailService (SMTP)
+│   │   ├── subject_template.py    # render_subject (sujet surchargeable via Variable Airflow)
 │   │   └── failure_callback_helpers.py # on_failure_callback partagé
 │   └── observability/
 │       ├── log_prefixes.py        # Constantes de préfixes de log ([IMPORT], [BATCH], ...)
@@ -252,6 +253,7 @@ La liste complète des variables avec leurs valeurs par défaut est dans `config
 | `amue_post_import_dags` | `[]` | DAGs déclenchés après import |
 | `amue_tables_to_purge` | `[]` | Tables purgées (TRUNCATE) avant import (JSON array) |
 | `amue_report_recipients` | — | Destinataires email |
+| `{amue\|ecc}_mail_subject_*` | sujet par défaut | Sujets d'email surchargeables (voir [docs/fonctionnement.md](fonctionnement.md#notifications-par-email)) |
 
 Importer toutes les variables en une commande :
 ```bash
