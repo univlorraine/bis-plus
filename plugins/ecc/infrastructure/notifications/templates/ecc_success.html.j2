@@ -1,0 +1,61 @@
+{% extends "_layout.html.j2" %}
+{% import '_macros.html.j2' as m %}
+{% block content %}
+<div style="background: #e8f5e9; border-left: 4px solid #4CAF50; padding: 20px; border-radius: 4px;">
+    <h2 style="color: #2e7d32; margin-top: 0; font-size: 18px;">
+        Import ECC Terminé avec Succès
+    </h2>
+
+    <div class="info-grid">
+        {{ m.info_grid(info_items) }}
+    </div>
+</div>
+
+{% if rows %}
+<div style="margin-top: 25px;">
+    <h3 style="color: #333; font-size: 16px; margin-bottom: 15px;">
+        Détail des tables importées
+    </h3>
+    <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr style="background: #f5f5f5;">
+                <th style="padding: 12px; text-align: left; border-bottom: 2px solid #e0e0e0;">Table</th>
+                <th style="padding: 12px; text-align: right; border-bottom: 2px solid #e0e0e0;">Récupérées</th>
+                <th style="padding: 12px; text-align: right; border-bottom: 2px solid #e0e0e0;">Insérées</th>
+                <th style="padding: 12px; text-align: right; border-bottom: 2px solid #e0e0e0;">MAJ</th>
+                <th style="padding: 12px; text-align: right; border-bottom: 2px solid #e0e0e0;">Ignorées</th>
+                <th style="padding: 12px; text-align: center; border-bottom: 2px solid #e0e0e0;">Type</th>
+                <th style="padding: 12px; text-align: center; border-bottom: 2px solid #e0e0e0;">Statut</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0;">
+                    <strong>{{ row.name }}</strong>
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: right;">
+                    {{ row.rows_fetched }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: right;">
+                    {{ row.rows_inserted }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: right;">
+                    {{ row.rows_updated }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: right;">
+                    {{ row.rows_skipped }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                    {{ row.import_type }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                    <span class="badge {{ row.badge_class }}">{{ row.status }}</span>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}

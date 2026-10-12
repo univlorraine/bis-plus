@@ -302,9 +302,45 @@ thème de couleurs par site) :
 | `mail_color_rollback` | Rollback blue/green | orange (`#FF9800 → #F57C00`) |
 | `mail_color_warning` | Alertes (setup, vues custom KO, refresh partiel) | orange (`#FF9800 → #F57C00`) |
 
-Valeur attendue : un `background` CSS valide (`#rrggbb` ou `linear-gradient(...)`).
+**Format de la valeur** — la variable est insérée telle quelle dans
+`style="background: {valeur};"` du header du mail. Deux formats possibles :
+
+- Une couleur unie : `#b71c1c`
+- Un dégradé CSS : `linear-gradient(135deg, #f44336 0%, #d32f2f 100%)` (c'est le
+  format utilisé par les couleurs par défaut)
+
+Exemples de surcharge concrets :
+
+```bash
+./manage.sh var-set mail_color_error "#b71c1c"
+./manage.sh var-set mail_color_success "linear-gradient(135deg, #2e7d32 0%, #1b5e20 100%)"
+```
+
+Ou via l'UI Airflow (**Admin > Variables**) : clé `mail_color_error`, valeur `#b71c1c`.
+
+**À éviter** :
+- Pas de `;` final dans la valeur (il est déjà ajouté par le template) — `#b71c1c`, pas `#b71c1c;`.
+- Pas de guillemets dans la valeur elle-même (les guillemets du `var-set` ou du CLI ne
+  sont que pour le shell) — la valeur stockée doit être `#b71c1c`, pas `"#b71c1c"`.
+- Une valeur CSS invalide (faute de frappe) ne fait pas échouer l'envoi : le header
+  s'affiche juste sans couleur de fond (dégradation visuelle silencieuse, pas d'erreur).
+
 Variable absente ou vide → couleur par défaut. Implémentation :
 `common/infrastructure/notifications/base_templates.py::BaseTemplates.header_color`.
+
+**Rendu HTML (Jinja2)** : le contenu des emails est généré via des templates Jinja2
+(`.html.j2`), pas via du HTML construit en f-strings Python. Chaque classe
+`*Templates` (AMUE : `templates_import.py`, `templates_error.py`, ... / ECC :
+`ecc_templates.py`) ne fait que construire le contexte (formatage des nombres,
+badges, dispatch par type d'erreur) puis appelle
+`common.infrastructure.notifications.jinja_env.render_template('xxx.html.j2', **contexte)`.
+Les fichiers `.html.j2` vivent dans un sous-dossier `templates/` à côté de chaque
+classe (`common/.../templates/` pour le socle partagé `_layout.html.j2` +
+`_macros.html.j2` + `_styles.html.j2`, `amue/.../templates/` et `ecc/.../templates/`
+pour les templates spécifiques). L'échappement HTML est géré par l'autoescape
+Jinja (plus de risque d'oubli comme avec l'ancien `escape_html()` manuel) ; le
+filtre `nl2br` reproduit le comportement « échapper + convertir les retours à
+la ligne en `<br>` » pour les champs texte libre (messages d'erreur, diffs).
 
 ---
 

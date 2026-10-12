@@ -62,10 +62,13 @@ plugins/common/                    # Socle partagé AMUE + ECC
 │   │   └── sql_file_loader.py     # Chargement + substitution de fichiers .sql
 │   ├── notifications/
 │   │   ├── base_notifier.py       # BaseNotifier (interface d'envoi email)
-│   │   ├── base_templates.py      # BaseTemplates (CSS + helpers HTML + header_color() paramétrable)
+│   │   ├── base_templates.py      # BaseTemplates (couleurs, échappement, info-grid)
+│   │   ├── jinja_env.py           # Environnement Jinja2 partagé (render_template, filtre nl2br)
 │   │   ├── email_service.py       # EmailService (SMTP)
 │   │   ├── subject_template.py    # render_subject (sujet surchargeable via Variable Airflow)
-│   │   └── failure_callback_helpers.py # on_failure_callback partagé
+│   │   ├── failure_callback_helpers.py # on_failure_callback partagé
+│   │   └── templates/             # _layout.html.j2, _macros.html.j2, _styles.html.j2
+│   │                              #   (socle Jinja partagé AMUE/ECC — header/footer/info-grid)
 │   └── observability/
 │       ├── log_prefixes.py        # Constantes de préfixes de log ([IMPORT], [BATCH], ...)
 │       ├── logging_context.py     # Context manager enrichissant les logs
@@ -117,7 +120,8 @@ plugins/amue/
 │   │   ├── callbacks.py           # on_failure_callback AMUE
 │   │   ├── notifier.py            # AMUENotifier
 │   │   ├── report_generator.py    # Génération HTML des rapports d'import
-│   │   └── templates*.py          # Templates HTML (import, setup, sync, rollback, ...)
+│   │   ├── templates*.py          # Construction du contexte (import, setup, sync, rollback, ...)
+│   │   └── templates/             # Rendu Jinja : *.html.j2 (1 fichier par render_* / sous-type d'erreur)
 │   └── sensors/amue_api_sensor.py # AMUEAPISensor (mode reschedule)
 └── tasks/
     ├── discovery_dag/             # discover_tables, register_tables,
@@ -136,7 +140,8 @@ plugins/ecc/
 ├── infrastructure/
 │   ├── config/settings.py         # ECCConfig, ECCDefaults
 │   ├── hooks/ecc_source_hook.py   # ECCSourceHook (ODBC Oracle / SQL Server)
-│   └── notifications/             # ecc_notifier, ecc_callbacks, ecc_templates
+│   └── notifications/             # ecc_notifier, ecc_callbacks, ecc_templates.py (contexte)
+│                                  #   + templates/*.html.j2 (rendu Jinja)
 └── tasks/import_dag/              # select_tables, select_tables_correction,
                                    #   import_data, sync_to_active, save_metadata, send_report
 

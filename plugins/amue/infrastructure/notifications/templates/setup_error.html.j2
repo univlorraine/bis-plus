@@ -1,0 +1,108 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #fff3e0; border-left: 4px solid #FF9800;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #e65100; margin-top: 0; font-size: 18px;">
+        Setup Incomplet — Action Requise
+    </h2>
+    <p style="margin: 8px 0 0; color: #555;">
+        {{ summary_html | safe }}
+    </p>
+    <div class="info-grid" style="margin-top: 16px;">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">
+            <span class="badge badge-warning">incomplet</span>
+        </div>
+    </div>
+</div>
+
+{% if blocked_rows %}
+<div style="margin-top: 25px;">
+    <h3 style="color: #e65100; font-size: 16px; margin-bottom: 12px;">
+        Tables Bloquées — Structure Modifiée
+    </h3>
+    <p style="color: #555; font-size: 13px; margin-bottom: 12px;">
+        Ces tables ne peuvent pas être importées tant que leur structure
+        n'a pas été vérifiée et validée.
+    </p>
+    <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr style="background: #fff3e0;">
+                <th style="padding: 10px; text-align: left;
+                           border-bottom: 2px solid #ffe0b2;">Table</th>
+                <th style="padding: 10px; text-align: center;
+                           border-bottom: 2px solid #ffe0b2;">FP API</th>
+                <th style="padding: 10px; text-align: center;
+                           border-bottom: 2px solid #ffe0b2;">FP Config</th>
+                <th style="padding: 10px; text-align: left;
+                           border-bottom: 2px solid #ffe0b2;">Cause probable</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in blocked_rows %}
+            <tr>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; vertical-align: top;">
+                    <strong>{{ row.name }}</strong>{% if row.cols is not none %}<br><small style="color:#888">{{ row.cols }} col.</small>{% endif %}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0;
+                           text-align: center; vertical-align: top;">
+                    {{ row.fp_api_badge | safe }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0;
+                           text-align: center; vertical-align: top;">
+                    {{ row.fp_ul_badge | safe }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; vertical-align: top;">
+                    {{ row.cause }}
+                    {% if row.diff_text %}
+                    <div style="margin-top: 8px; background: #f8f9fa; padding: 8px;
+                                border-radius: 3px; font-family: 'Courier New', monospace;
+                                font-size: 12px; white-space: pre-wrap; color: #333;
+                                border: 1px solid #e0e0e0;">
+                        {{ row.diff_text | nl2br }}
+                    </div>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+
+{% if error_rows %}
+<div style="margin-top: 25px;">
+    <h3 style="color: #c62828; font-size: 16px; margin-bottom: 12px;">
+        Tables en Erreur
+    </h3>
+    <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr style="background: #ffebee;">
+                <th style="padding: 10px; text-align: left;
+                           border-bottom: 2px solid #ffcdd2;">Table</th>
+                <th style="padding: 10px; text-align: left;
+                           border-bottom: 2px solid #ffcdd2;">Erreur</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in error_rows %}
+            <tr>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0;
+                           vertical-align: top; width: 200px;">
+                    <strong>{{ row.name }}</strong>
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0;
+                           font-family: 'Courier New', monospace; font-size: 13px;
+                           color: #c62828;">
+                    {{ row.error | nl2br }}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,96 @@
+{% macro header(title, subtitle, color) -%}
+<div class="header" style="background: {{ color }};">
+    <h1>{{ title | nl2br }}</h1>
+    {%- if subtitle %}
+    <div class="subtitle">{{ subtitle | nl2br }}</div>
+    {%- endif %}
+</div>
+{%- endmacro %}
+
+{% macro footer(show_actions=false, actions='') -%}
+<div class="footer">
+    {%- if show_actions %}
+    <p>
+        <strong>Actions recommandées :</strong><br>
+        {%- if actions %}
+        {{ actions | safe }}
+        {%- else %}
+        - Consultez les logs Airflow pour plus de détails<br>
+        - Vérifiez la configuration des variables Airflow<br>
+        - Contactez l'équipe de support si le problème persiste
+        {%- endif %}
+    </p>
+    {%- endif %}
+</div>
+{%- endmacro %}
+
+{% macro info_grid(items) -%}
+{% for label, value in items %}
+<div class="info-label">{{ label | safe }}</div>
+<div class="info-value">{{ value | safe }}</div>
+{% endfor %}
+{%- endmacro %}
+
+{% macro failed_tasks_table(rows) -%}
+<div style="margin-top: 20px;">
+    <strong>Tâches en échec :</strong>
+    <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
+        <thead>
+            <tr style="background: #f5f5f5;">
+                <th style="padding: 8px; text-align: left;
+                           border-bottom: 2px solid #e0e0e0;">Tâche</th>
+                <th style="padding: 8px; text-align: center;
+                           border-bottom: 2px solid #e0e0e0;">Durée</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #e0e0e0;
+                           font-family: 'Courier New', monospace;">
+                    {{ row.label }}
+                </td>
+                <td style="padding: 8px; border-bottom: 1px solid #e0e0e0;
+                           text-align: center;">
+                    {{ row.duration_display }}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{%- endmacro %}
+
+{% macro failed_files_table(rows) -%}
+{% if rows %}
+<table style="width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px;">
+    <thead>
+        <tr style="background: #ffe0b2;">
+            <th style="text-align: left; padding: 8px 12px; font-size: 11px;
+                       text-transform: uppercase; letter-spacing: 1px; color: #bf360c;
+                       border-bottom: 2px solid #ffb74d;">Vue</th>
+            <th style="text-align: left; padding: 8px 12px; font-size: 11px;
+                       text-transform: uppercase; letter-spacing: 1px; color: #bf360c;
+                       border-bottom: 2px solid #ffb74d;">Erreur</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td style="padding: 8px 12px; border-bottom: 1px solid #ffd0b0; font-size: 12px;">
+                <code>{{ row.view }}</code>
+                <div style="color: #888; font-size: 11px; margin-top: 2px;">{{ row.filename }}</div>
+            </td>
+            <td style="padding: 8px 12px; border-bottom: 1px solid #ffd0b0;
+                       font-size: 12px; color: #c62828; word-break: break-word;">
+                {{ row.error | nl2br }}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p style="color: #888; font-size: 13px; margin-top: 8px;">
+    Détail des erreurs non disponible — consultez les logs Airflow.</p>
+{% endif %}
+{%- endmacro %}

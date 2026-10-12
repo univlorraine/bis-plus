@@ -1,0 +1,19 @@
+{% extends "_layout.html.j2" %}
+{% import '_macros.html.j2' as m %}
+{% block content %}
+<div style="background: #ffebee; border-left: 4px solid #f44336;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
+        Erreur Détectée — Import ECC
+    </h2>
+
+    <div class="info-grid">
+        {{ m.info_grid(info_items) }}
+    </div>
+
+    <div style="margin-top: 20px;">
+        <strong>Message d'erreur :</strong>
+        <div class="message-box">{{ error_message | nl2br }}</div>
+    </div>
+</div>
+{% endblock %}

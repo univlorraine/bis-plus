@@ -1,0 +1,38 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #ffebee; border-left: 4px solid #f44336;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
+        Synchronisation Blue/Green Échouée
+    </h2>
+    <p style="color: #555; margin: 8px 0 0;">
+        La copie des données entre les schémas blue et green a échoué
+        sur une ou plusieurs tables. Le schéma inactif peut être incomplet.
+    </p>
+
+    <div class="info-grid" style="margin-top: 16px;">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Type :</div>
+        <div class="info-value"><code>SyncError</code></div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">
+            <span class="badge badge-error">failed</span>
+        </div>
+    </div>
+
+    <div style="margin-top: 16px;">
+        <strong>Détail des erreurs :</strong>
+        <div class="message-box">{{ excerpt | nl2br }}</div>
+    </div>
+</div>
+
+<div style="background: #fff8e1; border: 1px solid #ffe082; padding: 15px;
+            border-radius: 4px; margin-top: 20px; font-size: 14px; color: #555;">
+    <strong>Impact :</strong> Le prochain import utilisera le schéma inactif
+    tel quel. Si la synchronisation échoue régulièrement, relancez
+    <code>amue_sync_schemas</code> manuellement avant le prochain import.
+</div>
+{% endblock %}

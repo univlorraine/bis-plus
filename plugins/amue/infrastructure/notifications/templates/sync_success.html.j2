@@ -1,0 +1,79 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #e3f2fd; border-left: 4px solid #2196F3;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #1565c0; margin-top: 0; font-size: 18px;">
+        Synchronisation Blue/Green Terminée
+    </h2>
+
+    <!-- Schémas source → cible -->
+    <div style="display: flex; align-items: center; gap: 16px; margin: 20px 0;
+                background: #fff; padding: 16px; border-radius: 6px;
+                border: 1px solid #bbdefb;">
+        <div style="flex: 1; text-align: center;">
+            <div style="font-size: 11px; color: #666; text-transform: uppercase;
+                        letter-spacing: 1px; margin-bottom: 4px;">Source</div>
+            <code style="font-size: 15px; background: #e3f2fd;
+                         padding: 6px 12px;">{{ source }}</code>
+        </div>
+        <div style="font-size: 28px; color: #1565c0;">→</div>
+        <div style="flex: 1; text-align: center;">
+            <div style="font-size: 11px; color: #666; text-transform: uppercase;
+                        letter-spacing: 1px; margin-bottom: 4px;">Cible</div>
+            <code style="font-size: 15px; background: #e3f2fd;
+                         padding: 6px 12px;">{{ target }}</code>
+        </div>
+    </div>
+
+    <div class="info-grid">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Tables copiées :</div>
+        <div class="info-value"><strong>{{ tables_synced }}</strong> table(s)</div>
+
+        <div class="info-label">Tables en échec :</div>
+        <div class="info-value"><strong>{{ tables_failed }}</strong> table(s)</div>
+
+        <div class="info-label">Lignes copiées :</div>
+        <div class="info-value"><strong>{{ total_rows }}</strong> ligne(s)</div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">{{ status_badge | safe }}</div>
+    </div>
+</div>
+{% if rows %}
+<div style="margin-top: 25px;">
+    <h3 style="color: #333; font-size: 16px; margin-bottom: 15px;">
+        Détail des tables synchronisées
+    </h3>
+    <table style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr style="background: #f5f5f5;">
+                <th style="padding: 12px; text-align: left;
+                           border-bottom: 2px solid #e0e0e0;">Table</th>
+                <th style="padding: 12px; text-align: right;
+                           border-bottom: 2px solid #e0e0e0;">Lignes copiées</th>
+                <th style="padding: 12px; text-align: center;
+                           border-bottom: 2px solid #e0e0e0;">Statut</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0;">
+                    <strong>{{ row.name }}</strong>
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: right;">
+                    {{ row.rows_display }}
+                </td>
+                <td style="padding: 10px; border-bottom: 1px solid #e0e0e0; text-align: center;">
+                    <span class="badge {{ row.badge_class }}">{{ row.status }}</span>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,18 @@
+{% import '_macros.html.j2' as m %}
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>{% include '_styles.html.j2' %}</style>
+</head>
+<body>
+    <div class="container">
+        {% block header %}{{ m.header(title, subtitle, header_color) }}{% endblock %}
+        <div class="content">
+            {% block content %}{% endblock %}
+        </div>
+        {% block footer %}{{ m.footer(show_actions | default(false), actions | default('')) }}{% endblock %}
+    </div>
+</body>
+</html>

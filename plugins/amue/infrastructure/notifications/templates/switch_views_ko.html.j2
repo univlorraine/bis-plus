@@ -1,0 +1,30 @@
+{% extends "_layout.html.j2" %}
+{% import '_macros.html.j2' as m %}
+{% block content %}
+<div style="background: #fff3e0; border-left: 4px solid #FF9800;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #e65100; margin-top: 0; font-size: 18px;">
+        {{ ko }} vue(s) custom non basculée(s)
+    </h2>
+    <p style="color: #555; margin-top: 8px;">
+        L'import a réussi, mais {{ ko }} vue(s) custom n'ont pas pu être
+        recréées vers <code>{{ target_schema }}</code> lors du switch.
+        Ces vues pointent encore vers l'ancien schéma.
+    </p>
+
+    <div class="info-grid">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Schéma cible :</div>
+        <div class="info-value"><code>{{ target_schema }}</code></div>
+
+        <div class="info-label">Vues en échec :</div>
+        <div class="info-value">
+            <span class="badge badge-warning">{{ ko }} KO</span>
+        </div>
+    </div>
+
+    {{ m.failed_files_table(failed_rows) }}
+</div>
+{% endblock %}

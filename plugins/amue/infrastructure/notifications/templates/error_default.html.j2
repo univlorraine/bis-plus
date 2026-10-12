@@ -1,0 +1,34 @@
+{% extends "_layout.html.j2" %}
+{% import '_macros.html.j2' as m %}
+{% block content %}
+<div style="background: #ffebee; border-left: 4px solid #f44336;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
+        Erreur Détectée
+    </h2>
+
+    <div class="info-grid">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Tâche :</div>
+        <div class="info-value"><strong>{{ task_id }}</strong></div>
+
+        <div class="info-label">Type d'erreur :</div>
+        <div class="info-value"><code>{{ error_type }}</code></div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">
+            <span class="badge badge-error">{{ status }}</span>
+        </div>
+    </div>
+
+    <div style="margin-top: 20px;">
+        <strong>Message d'erreur :</strong>
+        <div class="message-box">{{ excerpt | nl2br }}</div>
+    </div>
+</div>
+{% if failed_tasks %}
+{{ m.failed_tasks_table(failed_tasks) }}
+{% endif %}
+{% endblock %}

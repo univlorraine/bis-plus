@@ -1,0 +1,42 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #fff3e0; border-left: 4px solid #FF9800;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #e65100; margin-top: 0; font-size: 18px;">
+        Structure de Table Modifiée — Import Bloqué
+    </h2>
+    <p style="color: #555; margin: 8px 0 0;">
+        Le fingerprint d'une table a changé depuis le dernier import.
+        La table est <strong>bloquée</strong> jusqu'à validation manuelle
+        pour éviter toute corruption de données.
+    </p>
+
+    <div class="info-grid" style="margin-top: 16px;">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Tâche :</div>
+        <div class="info-value"><strong>{{ task_id }}</strong></div>
+
+        <div class="info-label">Type :</div>
+        <div class="info-value"><code>{{ error_type }}</code></div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">
+            <span class="badge badge-warning">bloqué</span>
+        </div>
+    </div>
+
+    <div style="margin-top: 16px;">
+        <strong>Détail :</strong>
+        <div class="message-box">{{ excerpt | nl2br }}</div>
+    </div>
+</div>
+
+<div style="background: #e8f5e9; border: 1px solid #c8e6c9; padding: 15px;
+            border-radius: 4px; margin-top: 20px; font-size: 14px; color: #555;">
+    <strong>Rappel :</strong> Un changement de fingerprint n'est pas
+    forcément critique. Il peut s'agir d'une évolution intentionnelle côté API
+    ou d'une mise à jour de la configuration locale. Vérifiez avant de relancer.
+</div>
+{% endblock %}

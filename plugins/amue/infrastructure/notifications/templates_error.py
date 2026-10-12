@@ -7,21 +7,22 @@ Templates d'email pour les notifications d'erreur.
 render_error() est le point d'entrée unique. Il dispatche vers un sous-template
 adapté au type d'erreur, avec fallback générique si aucun ne correspond.
 
-Sous-templates disponibles :
-    DAGFailure                                          → _render_error_dag_failure
-    AMUENetworkError / ConnectionError / TimeoutError … → _render_error_network
-    AMUEAuthError                                       → _render_error_auth
-    ConcurrentImportError                               → _render_error_concurrent
-    StructureChangeDetected / AMUEStructureChangedError → _render_error_structure
-    TableNotFoundError / AMUETableNotFoundError         → _render_error_table_not_found
-    SyncError                                           → _render_error_sync
-    ViewSwitchError / AMUEBlueGreenError                → _render_error_view_switch
-    AMUEDatabaseError / AMUEBatchError / AMUEImportError → _render_error_database
-    Fallback                                            → _render_error_default (extrait tronqué)
+Sous-templates disponibles (fichiers .html.j2 dans templates/) :
+    DAGFailure                                          → error_dag_failure.html.j2
+    AMUENetworkError / ConnectionError / TimeoutError … → error_network.html.j2
+    AMUEAuthError                                       → error_auth.html.j2
+    ConcurrentImportError                               → error_concurrent.html.j2
+    StructureChangeDetected / AMUEStructureChangedError → error_structure.html.j2
+    TableNotFoundError / AMUETableNotFoundError         → error_table_not_found.html.j2
+    SyncError                                           → error_sync.html.j2
+    ViewSwitchError / AMUEBlueGreenError                → error_view_switch.html.j2
+    AMUEDatabaseError / AMUEBatchError / AMUEImportError → error_database.html.j2
+    Fallback                                            → error_default.html.j2 (extrait tronqué)
 """
 from typing import Any, Dict, List
 
 from common.infrastructure.notifications.base_templates import BaseTemplates
+from common.infrastructure.notifications.jinja_env import render_template
 
 # --- Groupes d'error_type pour le dispatch ---
 
@@ -92,6 +93,21 @@ _ERROR_TITLES = {
 }
 
 
+def _shape_failed_tasks(tasks: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+    """Pré-calcule le libellé et la durée affichée pour le tableau des tâches en échec."""
+    rows = []
+    for t in tasks:
+        task_id = t.get('task_id', 'unknown')
+        map_index = t.get('map_index', -1)
+        label = f"{task_id}[{map_index}]" if map_index >= 0 else task_id
+        duration = t.get('duration')
+        rows.append({
+            'label': label,
+            'duration_display': f"{duration}s" if duration is not None else 'N/A',
+        })
+    return rows
+
+
 class ErrorTemplates(BaseTemplates):
     """Templates HTML pour les notifications d'erreur, avec dispatch par type."""
 
@@ -152,109 +168,29 @@ class ErrorTemplates(BaseTemplates):
         Affiche la liste des tâches en échec de manière prominente.
         Pas de section "message d'erreur" car l'exception n'est pas remontée.
         """
-        title = context.get('title', 'Échec du DAG')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        failed_tasks = context.get('failed_tasks', [])
-        error_message = context.get('error_message', '')
-
-        summary_html = ''
-        if error_message:
-            summary_html = f"""
-            <div style="background: #f8f9fa; padding: 12px 15px; border-radius: 4px;
-                        margin-top: 15px; font-size: 14px; color: #555;">
-                {cls.escape_html(error_message)}
-            </div>"""
-
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-        tasks_html = cls._render_failed_tasks(failed_tasks) if failed_tasks else ''
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #f44336;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
-                Le DAG a échoué
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Une ou plusieurs tâches sont en état <code>failed</code>.
-                Consultez les tâches ci-dessous et les logs Airflow pour le détail.
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâches en échec :</div>
-                <div class="info-value">
-                    <strong>{len(failed_tasks)}</strong> tâche(s)
-                </div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">failed</span>
-                </div>
-            </div>
-            {summary_html}
-        </div>
-        {traceback_html}
-        {tasks_html}
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(show_actions=True)
-        return cls._wrap_html(header, content, footer)
+        return render_template(
+            'error_dag_failure.html.j2',
+            title=context.get('title', 'Échec du DAG'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            show_actions=True,
+            dag_id=context.get('dag_id', 'unknown'),
+            error_message=context.get('error_message', ''),
+            failed_tasks=_shape_failed_tasks(context.get('failed_tasks', [])),
+        )
 
     @classmethod
     def _render_error_network(cls, context: Dict[str, Any]) -> str:
-        """
-        Template pour les erreurs réseau (timeout, connexion refusée, API indisponible).
-        """
-        title = context.get('title', 'Erreur Réseau')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        task_id = context.get('task_id', 'unknown')
-        error_type = context.get('error_type', 'NetworkError')
-        error_message = context.get('error_message', '')
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #f44336;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
-                Erreur de Connexion Réseau
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Le DAG n'a pas pu joindre la source de données ou la base de données PostgreSQL.
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâche :</div>
-                <div class="info-value"><strong>{task_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>{error_type}</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">failed</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-                <strong>Extrait de l'erreur :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-        </div>
-        {traceback_html}
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(
+        """Template pour les erreurs réseau (timeout, connexion refusée, API indisponible)."""
+        return render_template(
+            'error_network.html.j2',
+            title=context.get('title', 'Erreur Réseau'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            dag_id=context.get('dag_id', 'unknown'),
+            task_id=context.get('task_id', 'unknown'),
+            error_type=context.get('error_type', 'NetworkError'),
+            excerpt=cls._excerpt(context.get('error_message', '')),
             show_actions=True,
             actions=(
                 "- Vérifiez que le VPN est actif et que la source de données est joignable<br>"
@@ -263,59 +199,18 @@ class ErrorTemplates(BaseTemplates):
                 "- Relancez le DAG une fois la connectivité rétablie"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     @classmethod
     def _render_error_auth(cls, context: Dict[str, Any]) -> str:
-        """
-        Template pour les erreurs d'authentification OAuth.
-        """
-        title = context.get('title', "Erreur d'Authentification")
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        task_id = context.get('task_id', 'unknown')
-        error_message = context.get('error_message', '')
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #f44336;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
-                Erreur d'Authentification OAuth
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Le token OAuth est expiré, invalide, ou les credentials sont incorrects.
-                L'accès à l'API AMUE a été refusé (HTTP 401).
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâche :</div>
-                <div class="info-value"><strong>{task_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>AMUEAuthError</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">failed</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-                <strong>Extrait de l'erreur :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-        </div>
-        {traceback_html}
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(
+        """Template pour les erreurs d'authentification OAuth."""
+        return render_template(
+            'error_auth.html.j2',
+            title=context.get('title', "Erreur d'Authentification"),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            dag_id=context.get('dag_id', 'unknown'),
+            task_id=context.get('task_id', 'unknown'),
+            excerpt=cls._excerpt(context.get('error_message', '')),
             show_actions=True,
             actions=(
                 "- Vérifiez les variables Airflow : <code>amue_client_id</code>,"
@@ -324,55 +219,16 @@ class ErrorTemplates(BaseTemplates):
                 "- Contactez l'équipe AMUE si les credentials sont corrects"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     @classmethod
     def _render_error_concurrent(cls, context: Dict[str, Any]) -> str:
-        """
-        Template pour un import concurrent détecté (verrou blue/green actif).
-        """
-        title = context.get('title', 'Import Concurrent Détecté')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #fff3e0; border-left: 4px solid #FF9800;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #e65100; margin-top: 0; font-size: 18px;">
-                Import Concurrent Détecté
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Un import est déjà en cours. Le DAG a été arrêté pour éviter
-                une corruption des données blue/green.
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>ConcurrentImportError</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-warning">annulé</span>
-                </div>
-            </div>
-        </div>
-        {traceback_html}
-
-        <div style="background: #e3f2fd; border: 1px solid #bbdefb; padding: 15px;
-                    border-radius: 4px; margin-top: 20px; font-size: 14px; color: #555;">
-            <strong>Comportement attendu :</strong> Ce message est normal si un import
-            manuel a été déclenché pendant un import automatique. Aucune action requise
-            si l'import en cours se termine normalement.
-        </div>
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('warning'))
-        footer = cls._render_footer(
+        """Template pour un import concurrent détecté (verrou blue/green actif)."""
+        return render_template(
+            'error_concurrent.html.j2',
+            title=context.get('title', 'Import Concurrent Détecté'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('warning'),
+            dag_id=context.get('dag_id', 'unknown'),
             show_actions=True,
             actions=(
                 "- Vérifiez dans Airflow que l'import en cours se termine correctement<br>"
@@ -380,62 +236,23 @@ class ErrorTemplates(BaseTemplates):
                 "- Relancez ce DAG une fois l'import précédent terminé"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     @classmethod
     def _render_error_default(cls, context: Dict[str, Any]) -> str:
-        """
-        Template générique (fallback). Affiche un extrait de l'erreur.
-        """
-        title = context.get('title', 'Erreur Détectée')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        task_id = context.get('task_id', 'unknown')
-        error_type = context.get('error_type', 'UnknownError')
-        error_message = context.get('error_message', 'Erreur inconnue')
-        status = context.get('status', 'failed')
-
-        failed_tasks = context.get('failed_tasks', [])
-        failed_tasks_html = cls._render_failed_tasks(failed_tasks) if failed_tasks else ''
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #f44336;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
-                Erreur Détectée
-            </h2>
-
-            <div class="info-grid">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâche :</div>
-                <div class="info-value"><strong>{task_id}</strong></div>
-
-                <div class="info-label">Type d'erreur :</div>
-                <div class="info-value"><code>{error_type}</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">{status}</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 20px;">
-                <strong>Message d'erreur :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-        </div>
-        {traceback_html}
-        {failed_tasks_html}
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(show_actions=True)
-        return cls._wrap_html(header, content, footer)
+        """Template générique (fallback). Affiche un extrait de l'erreur."""
+        return render_template(
+            'error_default.html.j2',
+            title=context.get('title', 'Erreur Détectée'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            dag_id=context.get('dag_id', 'unknown'),
+            task_id=context.get('task_id', 'unknown'),
+            error_type=context.get('error_type', 'UnknownError'),
+            status=context.get('status', 'failed'),
+            excerpt=cls._excerpt(context.get('error_message', 'Erreur inconnue')),
+            failed_tasks=_shape_failed_tasks(context.get('failed_tasks', [])),
+            show_actions=True,
+        )
 
     @classmethod
     def _render_error_structure(cls, context: Dict[str, Any]) -> str:
@@ -446,61 +263,15 @@ class ErrorTemplates(BaseTemplates):
         supprimées, ou types modifiés côté API ou config locale).
         La table est bloquée jusqu'à validation manuelle.
         """
-        title = context.get('title', 'Structure de Table Modifiée')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        task_id = context.get('task_id', 'unknown')
-        error_type = context.get('error_type', 'StructureChangeDetected')
-        error_message = context.get('error_message', '')
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #fff3e0; border-left: 4px solid #FF9800;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #e65100; margin-top: 0; font-size: 18px;">
-                Structure de Table Modifiée — Import Bloqué
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Le fingerprint d'une table a changé depuis le dernier import.
-                La table est <strong>bloquée</strong> jusqu'à validation manuelle
-                pour éviter toute corruption de données.
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâche :</div>
-                <div class="info-value"><strong>{task_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>{error_type}</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-warning">bloqué</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-                <strong>Détail :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-        </div>
-        {traceback_html}
-
-        <div style="background: #e8f5e9; border: 1px solid #c8e6c9; padding: 15px;
-                    border-radius: 4px; margin-top: 20px; font-size: 14px; color: #555;">
-            <strong>Rappel :</strong> Un changement de fingerprint n'est pas
-            forcément critique. Il peut s'agir d'une évolution intentionnelle côté API
-            ou d'une mise à jour de la configuration locale. Vérifiez avant de relancer.
-        </div>
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('warning'))
-        footer = cls._render_footer(
+        return render_template(
+            'error_structure.html.j2',
+            title=context.get('title', 'Structure de Table Modifiée'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('warning'),
+            dag_id=context.get('dag_id', 'unknown'),
+            task_id=context.get('task_id', 'unknown'),
+            error_type=context.get('error_type', 'StructureChangeDetected'),
+            excerpt=cls._excerpt(context.get('error_message', '')),
             show_actions=True,
             actions=(
                 "- Vérifiez les colonnes ajoutées/supprimées côté API AMUE<br>"
@@ -509,7 +280,6 @@ class ErrorTemplates(BaseTemplates):
                 "- Si la structure est correcte, le prochain import se débloquera automatiquement"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     @classmethod
     def _render_error_table_not_found(cls, context: Dict[str, Any]) -> str:
@@ -519,52 +289,14 @@ class ErrorTemplates(BaseTemplates):
         Indique une incohérence entre la configuration Airflow (amue_tables_to_import)
         et les tables effectivement exposées par l'API AMUE.
         """
-        title = context.get('title', "Table Introuvable dans l'API")
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        task_id = context.get('task_id', 'unknown')
-        error_message = context.get('error_message', '')
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #f44336;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
-                Table(s) Introuvable(s) dans le Statut API
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Une ou plusieurs tables sont configurées dans Airflow mais absentes
-                de la réponse du statut API AMUE. L'import a été arrêté.
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâche :</div>
-                <div class="info-value"><strong>{task_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>TableNotFoundError</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">failed</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-                <strong>Tables manquantes :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-        </div>
-        {traceback_html}
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(
+        return render_template(
+            'error_table_not_found.html.j2',
+            title=context.get('title', "Table Introuvable dans l'API"),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            dag_id=context.get('dag_id', 'unknown'),
+            task_id=context.get('task_id', 'unknown'),
+            excerpt=cls._excerpt(context.get('error_message', '')),
             show_actions=True,
             actions=(
                 "- Vérifiez que les tables sont bien exposées par l'API AMUE<br>"
@@ -574,7 +306,6 @@ class ErrorTemplates(BaseTemplates):
                 "- Retirez les tables manquantes de la configuration si elles n'existent plus"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     @classmethod
     def _render_error_sync(cls, context: Dict[str, Any]) -> str:
@@ -584,55 +315,13 @@ class ErrorTemplates(BaseTemplates):
         Se produit quand la copie de tables entre schémas blue et green échoue
         sur une ou plusieurs tables.
         """
-        title = context.get('title', 'Erreur de Synchronisation Blue/Green')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        error_message = context.get('error_message', '')
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #f44336;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
-                Synchronisation Blue/Green Échouée
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                La copie des données entre les schémas blue et green a échoué
-                sur une ou plusieurs tables. Le schéma inactif peut être incomplet.
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>SyncError</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">failed</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-                <strong>Détail des erreurs :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-        </div>
-        {traceback_html}
-
-        <div style="background: #fff8e1; border: 1px solid #ffe082; padding: 15px;
-                    border-radius: 4px; margin-top: 20px; font-size: 14px; color: #555;">
-            <strong>Impact :</strong> Le prochain import utilisera le schéma inactif
-            tel quel. Si la synchronisation échoue régulièrement, relancez
-            <code>amue_sync_schemas</code> manuellement avant le prochain import.
-        </div>
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(
+        return render_template(
+            'error_sync.html.j2',
+            title=context.get('title', 'Erreur de Synchronisation Blue/Green'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            dag_id=context.get('dag_id', 'unknown'),
+            excerpt=cls._excerpt(context.get('error_message', '')),
             show_actions=True,
             actions=(
                 "- Consultez les logs de <code>run_sync</code> pour identifier les tables en erreur<br>"
@@ -640,7 +329,6 @@ class ErrorTemplates(BaseTemplates):
                 "- Relancez <code>amue_sync_schemas</code> manuellement une fois le problème résolu"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     @classmethod
     def _render_error_view_switch(cls, context: Dict[str, Any]) -> str:
@@ -650,62 +338,14 @@ class ErrorTemplates(BaseTemplates):
         C'est une erreur critique : les vues splus peuvent pointer vers un schéma
         incomplet ou être dans un état inconsistant. Le rollback est recommandé.
         """
-        title = context.get('title', 'Erreur Critique — Switch des Vues')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        task_id = context.get('task_id', 'unknown')
-        error_message = context.get('error_message', '')
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #b71c1c;
-                    padding: 20px; border-radius: 4px; border: 2px solid #f44336;">
-            <h2 style="color: #b71c1c; margin-top: 0; font-size: 18px;">
-                Erreur Critique — Switch des Vues Échoué
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Le switch atomique des vues <code>splus</code> a échoué.
-                Les vues peuvent pointer vers un schéma incomplet ou être dans
-                un état inconsistant. <strong>Action immédiate recommandée.</strong>
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâche :</div>
-                <div class="info-value"><strong>{task_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>ViewSwitchError</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">critique</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-                <strong>Détail de l'erreur :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-            <div style="margin-top: 16px;">
-                {traceback_html}
-            </div>
-        </div>
-        
-
-        <div style="background: #ffebee; border: 2px solid #f44336; padding: 15px;
-                    border-radius: 4px; margin-top: 20px; font-size: 14px; color: #c62828;">
-            <strong>Action immédiate :</strong> Vérifiez l'état des vues
-            <code>splus</code> en base.
-        </div>
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(
+        return render_template(
+            'error_view_switch.html.j2',
+            title=context.get('title', 'Erreur Critique — Switch des Vues'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            dag_id=context.get('dag_id', 'unknown'),
+            task_id=context.get('task_id', 'unknown'),
+            excerpt=cls._excerpt(context.get('error_message', '')),
             show_actions=True,
             actions=(
                 "- Vérifiez immédiatement les vues <code>splus.*</code> en base PostgreSQL<br>"
@@ -714,7 +354,6 @@ class ErrorTemplates(BaseTemplates):
                 "- N'importez pas de nouvelles données avant résolution"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     @classmethod
     def _render_error_database(cls, context: Dict[str, Any]) -> str:
@@ -724,53 +363,15 @@ class ErrorTemplates(BaseTemplates):
         AMUEDatabaseError, AMUEBatchError, AMUEImportError indiquent une panne
         PostgreSQL ou un échec d'écriture — pas un bug applicatif.
         """
-        title = context.get('title', 'Erreur Base de Données')
-        subtitle = context.get('subtitle', '')
-        dag_id = context.get('dag_id', 'unknown')
-        task_id = context.get('task_id', 'unknown')
-        error_type = context.get('error_type', 'DatabaseError')
-        error_message = context.get('error_message', '')
-
-        excerpt = cls._excerpt(error_message)
-        traceback_html = cls._render_stacktrace(context.get('error_traceback'))
-
-        content = f"""
-        <div style="background: #ffebee; border-left: 4px solid #f44336;
-                    padding: 20px; border-radius: 4px;">
-            <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
-                Erreur Base de Données PostgreSQL
-            </h2>
-            <p style="color: #555; margin: 8px 0 0;">
-                Une erreur s'est produite lors de l'accès ou de l'écriture en base de données.
-                Les données peuvent être partiellement insérées.
-            </p>
-
-            <div class="info-grid" style="margin-top: 16px;">
-                <div class="info-label">DAG :</div>
-                <div class="info-value"><strong>{dag_id}</strong></div>
-
-                <div class="info-label">Tâche :</div>
-                <div class="info-value"><strong>{task_id}</strong></div>
-
-                <div class="info-label">Type :</div>
-                <div class="info-value"><code>{error_type}</code></div>
-
-                <div class="info-label">Statut :</div>
-                <div class="info-value">
-                    <span class="badge badge-error">failed</span>
-                </div>
-            </div>
-
-            <div style="margin-top: 16px;">
-                <strong>Extrait de l'erreur :</strong>
-                <div class="message-box">{cls.escape_html(excerpt)}</div>
-            </div>
-        </div>
-        {traceback_html}
-        """
-
-        header = cls._render_header(title, subtitle, cls.header_color('error'))
-        footer = cls._render_footer(
+        return render_template(
+            'error_database.html.j2',
+            title=context.get('title', 'Erreur Base de Données'),
+            subtitle=context.get('subtitle', ''),
+            header_color=cls.header_color('error'),
+            dag_id=context.get('dag_id', 'unknown'),
+            task_id=context.get('task_id', 'unknown'),
+            error_type=context.get('error_type', 'DatabaseError'),
+            excerpt=cls._excerpt(context.get('error_message', '')),
             show_actions=True,
             actions=(
                 "- Vérifiez la connexion PostgreSQL (host, port, credentials, pool)<br>"
@@ -779,51 +380,10 @@ class ErrorTemplates(BaseTemplates):
                 "- Relancez le DAG une fois la base de données disponible"
             ),
         )
-        return cls._wrap_html(header, content, footer)
 
     # ------------------------------------------------------------------
     # Composants partagés
     # ------------------------------------------------------------------
-
-    @classmethod
-    def _render_failed_tasks(cls, tasks: List[Dict[str, Any]]) -> str:
-        """Rendu du tableau des tâches en échec."""
-        rows_html = ''
-        for t in tasks:
-            task_id = t.get('task_id', 'unknown')
-            map_index = t.get('map_index', -1)
-            label = f"{task_id}[{map_index}]" if map_index >= 0 else task_id
-            duration = t.get('duration')
-            dur_str = f"{duration}s" if duration is not None else 'N/A'
-            rows_html += f"""
-            <tr>
-                <td style="padding: 8px; border-bottom: 1px solid #e0e0e0;
-                           font-family: 'Courier New', monospace;">
-                    {label}
-                </td>
-                <td style="padding: 8px; border-bottom: 1px solid #e0e0e0;
-                           text-align: center;">
-                    {dur_str}
-                </td>
-            </tr>
-            """
-
-        return f"""
-        <div style="margin-top: 20px;">
-            <strong>Tâches en échec :</strong>
-            <table style="width: 100%; border-collapse: collapse; margin-top: 8px;">
-                <thead>
-                    <tr style="background: #f5f5f5;">
-                        <th style="padding: 8px; text-align: left;
-                                   border-bottom: 2px solid #e0e0e0;">Tâche</th>
-                        <th style="padding: 8px; text-align: center;
-                                   border-bottom: 2px solid #e0e0e0;">Durée</th>
-                    </tr>
-                </thead>
-                <tbody>{rows_html}</tbody>
-            </table>
-        </div>
-        """
 
     @staticmethod
     def _excerpt(message: str) -> str:

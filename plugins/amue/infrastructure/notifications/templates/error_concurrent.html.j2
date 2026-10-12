@@ -1,0 +1,33 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #fff3e0; border-left: 4px solid #FF9800;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #e65100; margin-top: 0; font-size: 18px;">
+        Import Concurrent Détecté
+    </h2>
+    <p style="color: #555; margin: 8px 0 0;">
+        Un import est déjà en cours. Le DAG a été arrêté pour éviter
+        une corruption des données blue/green.
+    </p>
+
+    <div class="info-grid" style="margin-top: 16px;">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Type :</div>
+        <div class="info-value"><code>ConcurrentImportError</code></div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">
+            <span class="badge badge-warning">annulé</span>
+        </div>
+    </div>
+</div>
+
+<div style="background: #e3f2fd; border: 1px solid #bbdefb; padding: 15px;
+            border-radius: 4px; margin-top: 20px; font-size: 14px; color: #555;">
+    <strong>Comportement attendu :</strong> Ce message est normal si un import
+    manuel a été déclenché pendant un import automatique. Aucune action requise
+    si l'import en cours se termine normalement.
+</div>
+{% endblock %}

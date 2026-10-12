@@ -1,0 +1,38 @@
+{% extends "_layout.html.j2" %}
+{% import '_macros.html.j2' as m %}
+{% block content %}
+<div style="background: #ffebee; border-left: 4px solid #f44336;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
+        Le DAG a échoué
+    </h2>
+    <p style="color: #555; margin: 8px 0 0;">
+        Une ou plusieurs tâches sont en état <code>failed</code>.
+        Consultez les tâches ci-dessous et les logs Airflow pour le détail.
+    </p>
+
+    <div class="info-grid" style="margin-top: 16px;">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Tâches en échec :</div>
+        <div class="info-value">
+            <strong>{{ failed_tasks|length }}</strong> tâche(s)
+        </div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">
+            <span class="badge badge-error">failed</span>
+        </div>
+    </div>
+    {% if error_message %}
+    <div style="background: #f8f9fa; padding: 12px 15px; border-radius: 4px;
+                margin-top: 15px; font-size: 14px; color: #555;">
+        {{ error_message | nl2br }}
+    </div>
+    {% endif %}
+</div>
+{% if failed_tasks %}
+{{ m.failed_tasks_table(failed_tasks) }}
+{% endif %}
+{% endblock %}

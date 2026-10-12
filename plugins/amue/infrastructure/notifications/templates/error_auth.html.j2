@@ -1,0 +1,34 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #ffebee; border-left: 4px solid #f44336;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #c62828; margin-top: 0; font-size: 18px;">
+        Erreur d'Authentification OAuth
+    </h2>
+    <p style="color: #555; margin: 8px 0 0;">
+        Le token OAuth est expiré, invalide, ou les credentials sont incorrects.
+        L'accès à l'API AMUE a été refusé (HTTP 401).
+    </p>
+
+    <div class="info-grid" style="margin-top: 16px;">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Tâche :</div>
+        <div class="info-value"><strong>{{ task_id }}</strong></div>
+
+        <div class="info-label">Type :</div>
+        <div class="info-value"><code>AMUEAuthError</code></div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">
+            <span class="badge badge-error">failed</span>
+        </div>
+    </div>
+
+    <div style="margin-top: 16px;">
+        <strong>Extrait de l'erreur :</strong>
+        <div class="message-box">{{ excerpt | nl2br }}</div>
+    </div>
+</div>
+{% endblock %}

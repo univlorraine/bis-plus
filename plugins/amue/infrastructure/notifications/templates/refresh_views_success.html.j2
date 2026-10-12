@@ -1,0 +1,116 @@
+{% extends "_layout.html.j2" %}
+{% import '_macros.html.j2' as m %}
+{% block content %}
+<div style="background: #f3f8ff; border-left: 4px solid {{ border_color }};
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #1565C0; margin-top: 0; font-size: 18px;">
+        Rafraîchissement des vues custom
+    </h2>
+    <p style="color: #555; margin-top: 8px;">
+        Les vues custom du schéma <code>splus</code> ont été recréées
+        et pointent vers <code>{{ target_schema }}</code>.
+    </p>
+
+    <table style="width: 100%; border-collapse: separate; border-spacing: 12px 0;
+                  margin: 20px 0;">
+        <tr>
+            <td style="width: 33%; text-align: center; background: #fff;
+                       padding: 16px 8px; border-radius: 6px;
+                       border: 1px solid #e3f2fd;">
+                <div style="font-size: 28px; font-weight: bold; color: #2e7d32;">{{ ok }}</div>
+                <div style="font-size: 12px; color: #666; margin-top: 4px;">
+                    vue(s) OK
+                </div>
+            </td>
+            <td style="width: 33%; text-align: center; background: #fff;
+                       padding: 16px 8px; border-radius: 6px;
+                       border: 1px solid #e3f2fd;">
+                <div style="font-size: 28px; font-weight: bold;
+                            color: {{ counter_ko_color }};">{{ ko }}</div>
+                <div style="font-size: 12px; color: #666; margin-top: 4px;">
+                    vue(s) en échec
+                </div>
+            </td>
+            <td style="width: 33%; text-align: center; background: #fff;
+                       padding: 16px 8px; border-radius: 6px;
+                       border: 1px solid #e3f2fd;">
+                <div style="font-size: 28px; font-weight: bold; color: #1565C0;">{{ total }}</div>
+                <div style="font-size: 12px; color: #666; margin-top: 4px;">
+                    total
+                </div>
+            </td>
+        </tr>
+    </table>
+
+    <div class="info-grid">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Schéma cible :</div>
+        <div class="info-value"><code>{{ target_schema }}</code></div>
+
+        <div class="info-label">Statut :</div>
+        <div class="info-value">{{ status_badge | safe }}</div>
+    </div>
+
+    <div style="margin-top: 20px;">
+        <strong style="font-size: 14px; color: #333;">
+            Vues créées ({{ ok }}) :
+        </strong>
+        {% if processed_rows %}
+        <table style="width: 100%; border-collapse: collapse; margin-top: 12px;
+                      font-size: 13px;">
+            <thead>
+                <tr style="background: #f5f5f5;">
+                    <th style="text-align: left; padding: 8px 12px;
+                               font-size: 11px; text-transform: uppercase;
+                               letter-spacing: 1px; color: #666; border-bottom: 2px solid #e0e0e0;">
+                        Vue
+                    </th>
+                    <th style="text-align: left; padding: 8px 12px;
+                               font-size: 11px; text-transform: uppercase;
+                               letter-spacing: 1px; color: #666; border-bottom: 2px solid #e0e0e0;">
+                        Fichier SQL
+                    </th>
+                    <th style="text-align: center; padding: 8px 12px;
+                               font-size: 11px; text-transform: uppercase;
+                               letter-spacing: 1px; color: #666; border-bottom: 2px solid #e0e0e0;">
+                        Statut
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in processed_rows %}
+                <tr>
+                    <td style="padding: 8px 12px; border-bottom: 1px solid #eee;">
+                        <code style="font-size: 12px;">{{ row.view }}</code>
+                    </td>
+                    <td style="padding: 8px 12px; border-bottom: 1px solid #eee;
+                               color: #888; font-size: 12px;">
+                        {{ row.filename }}
+                    </td>
+                    <td style="padding: 8px 12px; border-bottom: 1px solid #eee;
+                               text-align: center;">
+                        <span class="badge badge-success">OK</span>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p style="color: #999; font-size: 13px; margin-top: 8px;">
+            Aucune vue créée avec succès.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if ko > 0 %}
+<div style="background: #fff3e0; border-left: 4px solid #FF9800;
+            padding: 15px 20px; border-radius: 4px; margin-top: 20px;">
+    <strong style="color: #e65100; font-size: 15px;">
+        {{ ko }} vue(s) en erreur
+    </strong>
+    {{ m.failed_files_table(failed_rows) }}
+</div>
+{% endif %}
+{% endblock %}
