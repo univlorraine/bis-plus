@@ -190,7 +190,7 @@ class RefreshViewsTemplates(BaseTemplates):
             '<span class="badge badge-success">succès</span>'
         )
         border_color = '#FF9800' if is_partial else '#2196F3'
-        header_color = cls.HEADER_COLOR_WARNING if is_partial else cls.HEADER_COLOR_SYNC
+        header_color = cls.header_color('warning') if is_partial else cls.header_color('sync')
 
         content = f"""
         <div style="background: #f3f8ff; border-left: 4px solid {border_color};
@@ -322,7 +322,7 @@ class RefreshViewsTemplates(BaseTemplates):
         </div>
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_WARNING)
+        header = cls._render_header(title, subtitle, cls.header_color('warning'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(

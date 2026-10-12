@@ -290,6 +290,22 @@ aucune régression possible en configurant mal une variable.
 
 Implémentation : `common/infrastructure/notifications/subject_template.py`.
 
+**Couleurs personnalisables** : la couleur du header de chaque type d'email (gradient ou
+couleur CSS unie) est surchargeable via une variable Airflow partagée AMUE/ECC (un seul
+thème de couleurs par site) :
+
+| Variable | Utilisée pour | Défaut |
+|---|---|---|
+| `mail_color_error` | Erreurs d'import | rouge (`#f44336 → #d32f2f`) |
+| `mail_color_success` | Succès d'import | vert (`#4CAF50 → #388E3C`) |
+| `mail_color_sync` | Synchronisation blue/green | bleu (`#2196F3 → #1565C0`) |
+| `mail_color_rollback` | Rollback blue/green | orange (`#FF9800 → #F57C00`) |
+| `mail_color_warning` | Alertes (setup, vues custom KO, refresh partiel) | orange (`#FF9800 → #F57C00`) |
+
+Valeur attendue : un `background` CSS valide (`#rrggbb` ou `linear-gradient(...)`).
+Variable absente ou vide → couleur par défaut. Implémentation :
+`common/infrastructure/notifications/base_templates.py::BaseTemplates.header_color`.
+
 ---
 
 ## Retry API (AMUE)

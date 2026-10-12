@@ -200,7 +200,7 @@ class ErrorTemplates(BaseTemplates):
         {tasks_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(show_actions=True)
         return cls._wrap_html(header, content, footer)
 
@@ -253,7 +253,7 @@ class ErrorTemplates(BaseTemplates):
         {traceback_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(
@@ -314,7 +314,7 @@ class ErrorTemplates(BaseTemplates):
         {traceback_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(
@@ -371,7 +371,7 @@ class ErrorTemplates(BaseTemplates):
         </div>
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_WARNING)
+        header = cls._render_header(title, subtitle, cls.header_color('warning'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(
@@ -433,7 +433,7 @@ class ErrorTemplates(BaseTemplates):
         {failed_tasks_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(show_actions=True)
         return cls._wrap_html(header, content, footer)
 
@@ -499,7 +499,7 @@ class ErrorTemplates(BaseTemplates):
         </div>
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_WARNING)
+        header = cls._render_header(title, subtitle, cls.header_color('warning'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(
@@ -563,7 +563,7 @@ class ErrorTemplates(BaseTemplates):
         {traceback_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(
@@ -631,7 +631,7 @@ class ErrorTemplates(BaseTemplates):
         </div>
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(
@@ -704,7 +704,7 @@ class ErrorTemplates(BaseTemplates):
         </div>
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(
@@ -769,7 +769,7 @@ class ErrorTemplates(BaseTemplates):
         {traceback_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(

@@ -209,8 +209,13 @@ Variables importantes à personnaliser :
 | `{amue\|ecc}_mail_subject_refresh_views` | Sujet personnalisé — rafraîchissement vues (optionnel) | sujet par défaut | — |
 | `{amue\|ecc}_mail_subject_switch_views_ko` | Sujet personnalisé — alerte vues custom KO (optionnel) | sujet par défaut | — |
 | `{amue\|ecc}_mail_subject_setup_error` | Sujet personnalisé — anomalie setup (optionnel) | sujet par défaut | — |
+| `mail_color_error` | Couleur header emails d'erreur (optionnel, partagé AMUE/ECC) | rouge par défaut | `#c62828` |
+| `mail_color_success` | Couleur header emails de succès (optionnel) | vert par défaut | `#2e7d32` |
+| `mail_color_sync` | Couleur header emails de synchro (optionnel) | bleu par défaut | — |
+| `mail_color_rollback` | Couleur header emails de rollback (optionnel) | orange par défaut | — |
+| `mail_color_warning` | Couleur header emails d'alerte (optionnel) | orange par défaut | — |
 
-> Liste complète des placeholders disponibles pour chaque `*_mail_subject_*` :
+> Liste complète des placeholders `*_mail_subject_*` et des couleurs par défaut :
 > voir [docs/fonctionnement.md](fonctionnement.md#notifications-par-email).
 
 ### Configuration des tables

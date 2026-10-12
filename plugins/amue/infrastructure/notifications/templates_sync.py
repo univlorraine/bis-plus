@@ -90,7 +90,7 @@ class SyncTemplates(BaseTemplates):
         {tables_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_SYNC)
+        header = cls._render_header(title, subtitle, cls.header_color('sync'))
         footer = cls._render_footer()
         return cls._wrap_html(header, content, footer)
 

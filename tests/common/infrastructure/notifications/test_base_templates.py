@@ -1,4 +1,6 @@
-"""Tests pour BaseTemplates.build_info_grid."""
+"""Tests pour BaseTemplates.build_info_grid et header_color."""
+from unittest.mock import patch
+
 from common.infrastructure.notifications.base_templates import BaseTemplates
 
 
@@ -21,3 +23,33 @@ class TestBuildInfoGrid:
 
     def test_empty_list_returns_empty_string(self):
         assert BaseTemplates.build_info_grid([]) == ''
+
+
+class TestHeaderColor:
+    """Tests pour BaseTemplates.header_color()."""
+
+    @patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
+    def test_uses_default_when_variable_not_set(self, mock_varmgr):
+        mock_varmgr.get.side_effect = lambda key, default=None: default
+
+        assert BaseTemplates.header_color('error') == BaseTemplates._DEFAULT_HEADER_COLORS['error']
+        assert BaseTemplates.header_color('success') == BaseTemplates._DEFAULT_HEADER_COLORS['success']
+
+    @patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
+    def test_uses_custom_color_when_defined(self, mock_varmgr):
+        mock_varmgr.get.side_effect = lambda key, default=None: (
+            '#000000' if key == 'mail_color_error' else default
+        )
+
+        assert BaseTemplates.header_color('error') == '#000000'
+        # Les autres couleurs ne sont pas affectées par la surcharge de 'error'
+        assert BaseTemplates.header_color('success') == BaseTemplates._DEFAULT_HEADER_COLORS['success']
+
+    @patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
+    def test_falls_back_on_empty_variable(self, mock_varmgr):
+        """Une variable définie mais vide ('') retombe sur la couleur par défaut."""
+        mock_varmgr.get.side_effect = lambda key, default=None: (
+            '' if key == 'mail_color_warning' else default
+        )
+
+        assert BaseTemplates.header_color('warning') == BaseTemplates._DEFAULT_HEADER_COLORS['warning']

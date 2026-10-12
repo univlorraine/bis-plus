@@ -87,6 +87,6 @@ class RollbackTemplates(BaseTemplates):
         </div>
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ROLLBACK)
+        header = cls._render_header(title, subtitle, cls.header_color('rollback'))
         footer = cls._render_footer()
         return cls._wrap_html(header, content, footer)

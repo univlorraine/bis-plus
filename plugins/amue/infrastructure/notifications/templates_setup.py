@@ -72,7 +72,7 @@ class SetupTemplates(BaseTemplates):
         {error_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_WARNING)
+        header = cls._render_header(title, subtitle, cls.header_color('warning'))
         footer = cls._render_footer(
             show_actions=True,
             actions=(

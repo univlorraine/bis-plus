@@ -60,7 +60,7 @@ class ECCNotificationTemplates(BaseTemplates):
         {tables_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_SUCCESS)
+        header = cls._render_header(title, subtitle, cls.header_color('success'))
         footer = cls._render_footer()
 
         return cls._wrap_html(header, content, footer)
@@ -106,7 +106,7 @@ class ECCNotificationTemplates(BaseTemplates):
         {traceback_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_ERROR)
+        header = cls._render_header(title, subtitle, cls.header_color('error'))
         footer = cls._render_footer(show_actions=True)
         return cls._wrap_html(header, content, footer)
 

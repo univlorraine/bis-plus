@@ -94,7 +94,7 @@ class ImportTemplates(BaseTemplates):
         {tables_html}
         """
 
-        header = cls._render_header(title, subtitle, cls.HEADER_COLOR_SUCCESS)
+        header = cls._render_header(title, subtitle, cls.header_color('success'))
         footer = cls._render_footer()
         return cls._wrap_html(header, content, footer)
 

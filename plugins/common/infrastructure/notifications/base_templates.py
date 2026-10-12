@@ -114,12 +114,32 @@ class BaseTemplates:
         .badge-info    { background: #e3f2fd; color: #1565c0; }
     """
 
-    # Couleurs des headers
-    HEADER_COLOR_ERROR   = "linear-gradient(135deg, #f44336 0%, #d32f2f 100%)"
-    HEADER_COLOR_SUCCESS = "linear-gradient(135deg, #4CAF50 0%, #388E3C 100%)"
-    HEADER_COLOR_SYNC    = "linear-gradient(135deg, #2196F3 0%, #1565C0 100%)"
-    HEADER_COLOR_ROLLBACK = "linear-gradient(135deg, #FF9800 0%, #F57C00 100%)"
-    HEADER_COLOR_WARNING = "linear-gradient(135deg, #FF9800 0%, #F57C00 100%)"
+    # Couleurs des headers (valeurs par défaut — surchargeables via header_color())
+    _DEFAULT_HEADER_COLORS = {
+        'error':    "linear-gradient(135deg, #f44336 0%, #d32f2f 100%)",
+        'success':  "linear-gradient(135deg, #4CAF50 0%, #388E3C 100%)",
+        'sync':     "linear-gradient(135deg, #2196F3 0%, #1565C0 100%)",
+        'rollback': "linear-gradient(135deg, #FF9800 0%, #F57C00 100%)",
+        'warning':  "linear-gradient(135deg, #FF9800 0%, #F57C00 100%)",
+    }
+
+    @classmethod
+    def header_color(cls, kind: str) -> str:
+        """
+        Couleur de header pour `kind` ('error', 'success', 'sync', 'rollback'
+        ou 'warning'), surchargeable site par site via la variable Airflow
+        `mail_color_{kind}` (ex. "mail_color_error").
+
+        La variable attend une valeur CSS `background` valide (couleur unie
+        ex. "#c62828" ou gradient ex. "linear-gradient(135deg, #000 0%, #fff 100%)").
+        Variable absente ou vide → couleur par défaut, aucune régression.
+        """
+        # Import local pour rester patchable au même endroit que les autres
+        # accès VarMgr du module (cf. subject_template.render_subject).
+        from common.infrastructure.config.airflow_helpers import AirflowVariableManager as VarMgr
+
+        default = cls._DEFAULT_HEADER_COLORS[kind]
+        return VarMgr.get(f'mail_color_{kind}', default=default) or default
 
     @staticmethod
     def escape_html(text: str) -> str:

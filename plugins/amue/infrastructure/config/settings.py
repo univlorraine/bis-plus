@@ -103,6 +103,27 @@ OPTIONNELLES (avec valeurs par défaut) :
                                 est utilisé (aucune régression, voir
                                 common/infrastructure/notifications/subject_template.py).
 
+  mail_color_error               Couleur (CSS `background`) du header des emails d'erreur
+                                Format: couleur unie ou gradient CSS valide
+                                Défaut: "linear-gradient(135deg, #f44336 0%, #d32f2f 100%)"
+
+  mail_color_success             Couleur du header des emails de succès
+                                Défaut: "linear-gradient(135deg, #4CAF50 0%, #388E3C 100%)"
+
+  mail_color_sync                Couleur du header des emails de synchronisation blue/green
+                                Défaut: "linear-gradient(135deg, #2196F3 0%, #1565C0 100%)"
+
+  mail_color_rollback            Couleur du header des emails de rollback blue/green
+                                Défaut: "linear-gradient(135deg, #FF9800 0%, #F57C00 100%)"
+
+  mail_color_warning             Couleur du header des emails d'alerte (setup, vues KO, ...)
+                                Défaut: "linear-gradient(135deg, #FF9800 0%, #F57C00 100%)"
+
+                                Variables partagées AMUE/ECC (un seul thème de couleurs par
+                                site, pas de préfixe amue_/ecc_). Optionnelles : absente ou
+                                vide → couleur par défaut (voir
+                                common/infrastructure/notifications/base_templates.py::header_color).
+
 VARIABLES INTERNES (gérées automatiquement) :
 ---------------------------------------------
   amue_last_successful_run      Date ISO du dernier import réussi

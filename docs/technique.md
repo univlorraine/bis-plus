@@ -62,7 +62,7 @@ plugins/common/                    # Socle partagé AMUE + ECC
 │   │   └── sql_file_loader.py     # Chargement + substitution de fichiers .sql
 │   ├── notifications/
 │   │   ├── base_notifier.py       # BaseNotifier (interface d'envoi email)
-│   │   ├── base_templates.py      # BaseTemplates (CSS + helpers HTML partagés)
+│   │   ├── base_templates.py      # BaseTemplates (CSS + helpers HTML + header_color() paramétrable)
 │   │   ├── email_service.py       # EmailService (SMTP)
 │   │   ├── subject_template.py    # render_subject (sujet surchargeable via Variable Airflow)
 │   │   └── failure_callback_helpers.py # on_failure_callback partagé
@@ -254,6 +254,7 @@ La liste complète des variables avec leurs valeurs par défaut est dans `config
 | `amue_tables_to_purge` | `[]` | Tables purgées (TRUNCATE) avant import (JSON array) |
 | `amue_report_recipients` | — | Destinataires email |
 | `{amue\|ecc}_mail_subject_*` | sujet par défaut | Sujets d'email surchargeables (voir [docs/fonctionnement.md](fonctionnement.md#notifications-par-email)) |
+| `mail_color_*` | couleur par défaut | Couleurs de header d'email surchargeables, partagées AMUE/ECC (idem) |
 
 Importer toutes les variables en une commande :
 ```bash
