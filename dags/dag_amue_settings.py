@@ -332,6 +332,105 @@ def _v(key: str, default):
                 "⚠️ Affiché en clair dans ce formulaire, comme toute valeur par défaut d'un Param Airflow."
             ),
         ),
+
+        # --- Couleurs des emails (fond CSS du header) ---
+        'mail_color_error': Param(
+            default=_v('mail_color_error', 'linear-gradient(135deg, #f44336 0%, #d32f2f 100%)'),
+            type='string',
+            description=(
+                "Couleur (fond CSS) du header des emails d'erreur. Couleur unie ou gradient CSS valide. "
+                "Ex: '#b71c1c' ou 'linear-gradient(135deg, #f44336 0%, #d32f2f 100%)'."
+            ),
+        ),
+        'mail_color_success': Param(
+            default=_v('mail_color_success', 'linear-gradient(135deg, #4CAF50 0%, #388E3C 100%)'),
+            type='string',
+            description=(
+                "Couleur (fond CSS) du header des emails de succès. Couleur unie ou gradient CSS valide. "
+                "Ex: '#388E3C' ou 'linear-gradient(135deg, #4CAF50 0%, #388E3C 100%)'."
+            ),
+        ),
+        'mail_color_sync': Param(
+            default=_v('mail_color_sync', 'linear-gradient(135deg, #2196F3 0%, #1565C0 100%)'),
+            type='string',
+            description=(
+                "Couleur (fond CSS) du header des emails de synchronisation blue/green. "
+                "Couleur unie ou gradient CSS valide. "
+                "Ex: '#1565C0' ou 'linear-gradient(135deg, #2196F3 0%, #1565C0 100%)'."
+            ),
+        ),
+        'mail_color_rollback': Param(
+            default=_v('mail_color_rollback', 'linear-gradient(135deg, #FF9800 0%, #F57C00 100%)'),
+            type='string',
+            description=(
+                "Couleur (fond CSS) du header des emails de rollback blue/green. "
+                "Couleur unie ou gradient CSS valide. "
+                "Ex: '#F57C00' ou 'linear-gradient(135deg, #FF9800 0%, #F57C00 100%)'."
+            ),
+        ),
+        'mail_color_warning': Param(
+            default=_v('mail_color_warning', 'linear-gradient(135deg, #FF9800 0%, #F57C00 100%)'),
+            type='string',
+            description=(
+                "Couleur (fond CSS) du header des emails d'alerte (setup, vues custom KO, refresh partiel). "
+                "Couleur unie ou gradient CSS valide. "
+                "Ex: '#F57C00' ou 'linear-gradient(135deg, #FF9800 0%, #F57C00 100%)'."
+            ),
+        ),
+
+        # --- Sujets des emails AMUE (gabarit str.format, voir plugins/amue/infrastructure/config/settings.py) ---
+        'amue_mail_subject_error': Param(
+            default=_v('amue_mail_subject_error', '[ERREUR] Import AMUE - {dag_id} - {date}'),
+            type='string',
+            description="Sujet de l'email d'erreur d'import AMUE. Placeholders : {dag_id}, {date}.",
+        ),
+        'amue_mail_subject_success': Param(
+            default=_v('amue_mail_subject_success', '[SUCCÈS] Import AMUE - {tables_count} table(s) - {total_rows} nouvelles lignes - {date}'),
+            type='string',
+            description="Sujet de succès d'import AMUE. Placeholders : {dag_id}, {tables_count}, {total_rows}, {date}.",
+        ),
+        'amue_mail_subject_sync': Param(
+            default=_v('amue_mail_subject_sync', '[SUCCÈS] Synchronisation AMUE — {tables_synced} table(s){suffix} — {date}'),
+            type='string',
+            description="Sujet de synchronisation blue/green. Placeholders : {system}, {tables_synced}, {tables_failed}, {suffix}, {date}, {source}, {target}.",
+        ),
+        'amue_mail_subject_rollback': Param(
+            default=_v('amue_mail_subject_rollback', '[SUCCÈS] Rollback AMUE — {previous} → {new_active} — {date}'),
+            type='string',
+            description="Sujet de rollback blue/green. Placeholders : {system}, {previous}, {new_active}, {date}.",
+        ),
+        'amue_mail_subject_refresh_views': Param(
+            default=_v('amue_mail_subject_refresh_views', '[SUCCÈS] Rafraîchissement vues AMUE — {ok} vue(s){suffix} → {target_schema} — {date}'),
+            type='string',
+            description="Sujet de rafraîchissement des vues. Placeholders : {system}, {ok}, {ko}, {suffix}, {target_schema}, {date}.",
+        ),
+        'amue_mail_subject_switch_views_ko': Param(
+            default=_v('amue_mail_subject_switch_views_ko', '[ALERTE] Import AMUE — {ko} vue(s) custom KO → {target_schema} — {date}'),
+            type='string',
+            description="Sujet d'alerte vues custom KO au switch. Placeholders : {system}, {ko}, {target_schema}, {date}.",
+        ),
+        'amue_mail_subject_setup_error': Param(
+            default=_v('amue_mail_subject_setup_error', '[ALERTE] Setup AMUE — {tables_blocked} bloquée(s), {tables_error} erreur(s) — {date}'),
+            type='string',
+            description="Sujet d'alerte d'anomalie setup. Placeholders : {system}, {tables_blocked}, {tables_error}, {date}.",
+        ),
+        'amue_mail_subject_discovery': Param(
+            default=_v('amue_mail_subject_discovery', '[RAPPORT] Découverte de tables AMUE — {added_count} enregistrée(s){suffix} — {date}'),
+            type='string',
+            description="Sujet du rapport de découverte de tables. Placeholders : {system}, {added_count}, {unknown_count}, {suffix}, {date}.",
+        ),
+
+        # --- Sujets des emails ECC ---
+        'ecc_mail_subject_error': Param(
+            default=_v('ecc_mail_subject_error', '[ERREUR ECC] Import ECC - {dag_id} - {date}'),
+            type='string',
+            description="Sujet de l'email d'erreur d'import ECC. Placeholders : {dag_id}, {date}.",
+        ),
+        'ecc_mail_subject_success': Param(
+            default=_v('ecc_mail_subject_success', '[RAPPORT ECC] {dag_id} - {date}'),
+            type='string',
+            description="Sujet du rapport ECC. Placeholders : {dag_id}, {date}.",
+        ),
     },
 
     on_failure_callback=send_failure_notification,

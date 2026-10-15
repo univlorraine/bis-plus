@@ -35,10 +35,10 @@ WORKFLOW
     discover_tables()
         ↓  (statut API vs splus_admin.amue_tables)
     register_tables(discovery)
-        ↓  (INSERT ON CONFLICT DO NOTHING des tables sélectionnées)
+        ↓  (INSERT ON CONFLICT DO NOTHING des tables sélectionnées — {added, unknown})
     trigger_setup_if_needed(added)
         ↓  (bool — déclenche TriggerDagRunOperator si ≥1 table ajoutée)
-    send_discovery_report(discovery, added, setup_triggered)
+    send_discovery_report(discovery, added, unknown, setup_triggered)
 
 ================================================================================
 """
@@ -157,7 +157,7 @@ def amue_table_discovery():
     Workflow :
         discover_tables()
             ↓
-        register_tables(discovery)
+        register_tables(discovery)       ← {added, unknown}
             ↓
         trigger_setup_if_needed(added)   ← retourne bool, pas de DB access
             ↓
@@ -165,10 +165,12 @@ def amue_table_discovery():
             ├─ trigger_amue_table_setup  ← TriggerDagRunOperator (si True)
             └─ skip_amue_table_setup     ← EmptyOperator (si False)
             ↓ (join, NONE_FAILED_MIN_ONE_SUCCESS)
-        send_discovery_report(discovery, added, setup_triggered)
+        send_discovery_report(discovery, added, unknown, setup_triggered)
     """
     discovery = discover_tables()
-    added = register_tables(discovery)
+    registration = register_tables(discovery)
+    added = registration['added']
+    unknown = registration['unknown']
     setup_triggered = trigger_setup_if_needed(added)
 
     @task.branch(task_id='branch_setup_trigger')
@@ -189,7 +191,7 @@ def amue_table_discovery():
     )
 
     branch >> [trigger_op, skip_op] >> join
-    report = send_discovery_report(discovery, added, setup_triggered)
+    report = send_discovery_report(discovery, added, unknown, setup_triggered)
     join >> report
 
 

@@ -1,0 +1,62 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #f3f8ff; border-left: 4px solid #2196F3;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #1565C0; margin-top: 0; font-size: 18px;">
+        Découverte de tables AMUE
+    </h2>
+    <p style="color: #555; margin-top: 8px;">
+        Comparaison du statut API AMUE avec <code>splus_admin.amue_tables</code>.
+    </p>
+
+    <div class="info-grid">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Tables exposées par l'API :</div>
+        <div class="info-value">{{ available }}</div>
+
+        <div class="info-label">Nouvelles (avant ce run) :</div>
+        <div class="info-value">{{ new }}</div>
+
+        <div class="info-label">amue_table_setup déclenché :</div>
+        <div class="info-value">{{ 'oui' if setup_triggered else 'non' }}</div>
+    </div>
+
+    <div style="margin-top: 20px;">
+        <strong style="font-size: 14px; color: #333;">
+            Tables enregistrées dans ce run ({{ added | length }}) :
+        </strong>
+        {% if added %}
+        <p style="margin-top: 8px;">
+            {% for name in added %}
+            <code style="font-size: 12px; background: #e8f5e9; color: #2e7d32;
+                         padding: 3px 8px; border-radius: 3px; margin: 2px;
+                         display: inline-block;">{{ name }}</code>
+            {% endfor %}
+        </p>
+        {% else %}
+        <p style="color: #999; font-size: 13px; margin-top: 8px;">Aucune.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if has_unknown %}
+<div style="background: #fff3e0; border-left: 4px solid #FF9800;
+            padding: 15px 20px; border-radius: 4px; margin-top: 20px;">
+    <strong style="color: #e65100; font-size: 15px;">
+        {{ unknown | length }} nom(s) demandé(s) ignoré(s)
+    </strong>
+    <p style="color: #555; font-size: 13px; margin-top: 8px;">
+        Absent(s) du statut API, déjà enregistré(s), ou faute de frappe :
+    </p>
+    <p style="margin-top: 8px;">
+        {% for name in unknown %}
+        <code style="font-size: 12px; background: #fff; color: #e65100;
+                     padding: 3px 8px; border-radius: 3px; margin: 2px;
+                     display: inline-block; border: 1px solid #ffe0b2;">{{ name }}</code>
+        {% endfor %}
+    </p>
+</div>
+{% endif %}
+{% endblock %}

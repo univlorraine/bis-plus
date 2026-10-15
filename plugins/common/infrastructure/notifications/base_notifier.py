@@ -292,6 +292,44 @@ class BaseNotificationService:
         email = Email(to=self.recipients, subject=subject, html_content=html_content)
         return self.email_service.send(email)
 
+    def notify_discovery_success(self, data: Dict[str, Any]) -> bool:
+        """Envoie un rapport de découverte de tables (amue_table_discovery)."""
+        logger.info(f"[{self.SYSTEM_NAME}] Envoi notification de découverte de tables")
+
+        added = data.get('added', [])
+        unknown = data.get('unknown', [])
+        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+
+        suffix = f" — {len(unknown)} ignoré(s)" if unknown else ''
+        context = {
+            'title': data.get('title', f"Découverte de tables {self.SYSTEM_NAME}{suffix}"),
+            'subtitle': date_str,
+            'dag_id': data.get('dag_id', 'amue_table_discovery'),
+            'available': data.get('available', 0),
+            'new': data.get('new', 0),
+            'added': added,
+            'unknown': unknown,
+            'setup_triggered': data.get('setup_triggered', False),
+        }
+        fallback_subject = (
+            f"[RAPPORT] Découverte de tables {self.SYSTEM_NAME}"
+            f" — {len(added)} enregistrée(s){suffix} — {date_str}"
+        )
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_discovery',
+            {
+                'system': self.SYSTEM_NAME,
+                'added_count': len(added),
+                'unknown_count': len(unknown),
+                'suffix': suffix,
+                'date': date_str,
+            },
+            fallback_subject,
+        )
+        html_content = self.TEMPLATES_CLASS.render_discovery_success(context)
+        email = Email(to=self.recipients, subject=subject, html_content=html_content)
+        return self.email_service.send(email)
+
     def notify_switch_custom_views_ko(self, data: Dict[str, Any]) -> bool:
         """Alerte les destinataires sur les vues custom en échec lors du switch d'un import."""
         logger.info(f"[{self.SYSTEM_NAME}] Envoi alerte vues custom KO (switch)")

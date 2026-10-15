@@ -13,10 +13,12 @@ Structure des templates :
     templates_sync.py                     — render_sync_success   (amue_sync_schemas)
     templates_rollback.py                 — render_rollback_success (amue_rollback)
     templates_setup.py                    — render_setup_error    (amue_table_setup)
+    templates_discovery.py                — render_discovery_success (amue_table_discovery)
 """
 from common.infrastructure.notifications.base_templates import BaseTemplates
 from amue.infrastructure.notifications.templates_error import ErrorTemplates
 from amue.infrastructure.notifications.templates_import import ImportTemplates
+from amue.infrastructure.notifications.templates_discovery import DiscoveryTemplates
 from amue.infrastructure.notifications.templates_refresh_views import RefreshViewsTemplates
 from amue.infrastructure.notifications.templates_rollback import RollbackTemplates
 from amue.infrastructure.notifications.templates_setup import SetupTemplates
@@ -30,6 +32,7 @@ class NotificationTemplates(
     RollbackTemplates,
     SetupTemplates,
     RefreshViewsTemplates,
+    DiscoveryTemplates,
     BaseTemplates,
 ):
     """
@@ -42,4 +45,5 @@ class NotificationTemplates(
         render_rollback_success(context)       — rollback blue/green réussi
         render_setup_error(context)            — anomalie de setup (tables bloquées)
         render_refresh_views_success(context)  — rafraîchissement vues custom réussi
+        render_discovery_success(context)      — découverte de tables AMUE
     """
