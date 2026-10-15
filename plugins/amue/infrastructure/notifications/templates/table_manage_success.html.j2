@@ -1,0 +1,34 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #f3f8ff; border-left: 4px solid #2196F3;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #1565C0; margin-top: 0; font-size: 18px;">
+        Gestion de table AMUE — {{ action_label }}
+    </h2>
+
+    <div class="info-grid">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Table :</div>
+        <div class="info-value"><code>{{ table }}</code></div>
+
+        <div class="info-label">Action :</div>
+        <div class="info-value">{{ action_label }}</div>
+
+        <div class="info-label">Résultat :</div>
+        <div class="info-value">{{ detail }}</div>
+    </div>
+</div>
+
+{% if action == 'remove' %}
+<div style="background: #fff3e0; border-left: 4px solid #FF9800;
+            padding: 15px 20px; border-radius: 4px; margin-top: 20px;
+            color: #e65100; font-size: 13px;">
+    Cette table n'est plus suivie — les données déjà importées dans
+    <code>splus_blue</code>/<code>splus_green</code> ne sont pas supprimées.
+    Pour un retrait physique complet, voir
+    <code>./manage.sh remove-table --purge-data</code> (CLI uniquement).
+</div>
+{% endif %}
+{% endblock %}

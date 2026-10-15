@@ -359,6 +359,32 @@ class BaseNotificationService:
         email = Email(to=self.recipients, subject=subject, html_content=html_content)
         return self.email_service.send(email)
 
+    def notify_table_manage_success(self, data: Dict[str, Any]) -> bool:
+        """Envoie un rapport d'action de gestion de table (amue_table_manage)."""
+        logger.info(f"[{self.SYSTEM_NAME}] Envoi du rapport de gestion de table")
+
+        table = data.get('table', '?')
+        action = data.get('action', '?')
+        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+
+        context = {
+            'title': data.get('title', f"Gestion de table {self.SYSTEM_NAME} — {table}"),
+            'subtitle': date_str,
+            'dag_id': data.get('dag_id', 'amue_table_manage'),
+            'table': table,
+            'action': action,
+            'detail': data.get('detail', ''),
+        }
+        fallback_subject = f"[RAPPORT] Gestion de table {self.SYSTEM_NAME} — {table} ({action}) — {date_str}"
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_table_manage',
+            {'system': self.SYSTEM_NAME, 'table': table, 'action': action, 'date': date_str},
+            fallback_subject,
+        )
+        html_content = self.TEMPLATES_CLASS.render_table_manage_success(context)
+        email = Email(to=self.recipients, subject=subject, html_content=html_content)
+        return self.email_service.send(email)
+
     def notify_switch_custom_views_ko(self, data: Dict[str, Any]) -> bool:
         """Alerte les destinataires sur les vues custom en échec lors du switch d'un import."""
         logger.info(f"[{self.SYSTEM_NAME}] Envoi alerte vues custom KO (switch)")

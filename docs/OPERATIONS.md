@@ -34,6 +34,7 @@ question concrète du type "je veux faire X".
   - [3.19 Gérer les utilisateurs Airflow](#319-gérer-les-utilisateurs-airflow)
   - [3.20 Purger des tables avant l'import](#320-purger-des-tables-avant-limport)
   - [3.21 Consulter l'état système sans requête SQL](#321-consulter-létat-système-sans-requête-sql)
+  - [3.22 Retirer, (dés)activer ou reconfigurer une table suivie — sans shell](#322-retirer-désactiver-ou-reconfigurer-une-table-suivie--sans-shell)
 - [4. Comprendre les logs](#4-comprendre-les-logs)
 - [5. Gérer les erreurs](#5-gérer-les-erreurs)
 - [6. Superviser l'état du système](#6-superviser-létat-du-système)
@@ -91,6 +92,7 @@ Quand intervenir ?
 | `amue_table_discovery`     | Découvre les tables API non encore enregistrées | Rarement — lors d'une montée de version AMUE              |
 | `amue_settings`            | Formulaire de configuration des variables Airflow | Rarement — alternative UI à `./manage.sh var-set`       |
 | `amue_status_report`       | Rapport par email de l'état système (lecture seule) | À tout moment — pour éviter une requête SQL manuelle   |
+| `amue_table_manage`        | Retrait/activation/purge/config avancée d'une table suivie | Occasionnel — alternative UI à `./manage.sh remove-table`/`toggle-table` |
 | `ecc_multi_table_import`   | Import depuis Oracle ECC                       | Tous les jours si ECC est activé                           |
 | `ecc_correction_import`    | Ré-import ECC pour des tables spécifiques      | Correction ciblée ECC sans attendre l'heure planifiée      |
 
@@ -756,6 +758,30 @@ schéma actif/inactif, import en cours ou non (avec alerte si le verrou
 semble bloqué depuis anormalement longtemps — voir
 [5.6](#56-concurrentimporterror--verrou-bloqué)), dernier import global
 réussi, dernier point de départ delta.
+
+### 3.22 Retirer, (dés)activer ou reconfigurer une table suivie — sans shell
+
+**Quand** : vous voulez retirer une table du suivi, l'activer/désactiver,
+la purger avant le prochain import, ou modifier sa PK/colonne delta/requête
+ECC — sans accès host/Docker (`./manage.sh`).
+
+Déclenchez `amue_table_manage` dans l'UI Airflow (« Trigger DAG w/ config »).
+Le champ **Table** liste les tables actuellement suivies (calculée
+dynamiquement, jamais figée en dur). Le champ **Action** propose :
+
+| Action       | Effet                                                                  |
+|--------------|-------------------------------------------------------------------------|
+| `remove`     | Retire la table de `splus_admin.amue_tables` — **dé-suivi uniquement**, les données déjà importées dans `splus_blue`/`splus_green` ne sont pas supprimées. Exige de recopier le nom de la table dans **Confirmation**. |
+| `enable`     | Active la table.                                                       |
+| `disable`    | Désactive la table.                                                    |
+| `purge_on`   | Ajoute la table à `amue_tables_to_purge` (TRUNCATE avant le prochain import, réversible — voir [3.20](#320-purger-des-tables-avant-limport)). |
+| `purge_off`  | Retire la table de `amue_tables_to_purge`.                             |
+| `configure`  | Met à jour PK composite / colonne delta / requête Oracle ECC. Un champ laissé vide ne modifie pas la valeur existante. |
+
+> Pour un **retrait physique** des données (DROP des tables blue/green et
+> de la vue), ce DAG ne suffit pas : utilisez
+> `./manage.sh remove-table --purge-data` (CLI uniquement, irréversible,
+> confirmation explicite requise).
 
 ---
 
