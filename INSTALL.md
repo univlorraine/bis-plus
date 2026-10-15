@@ -283,11 +283,11 @@ Aller sur http://localhost:8080 → **Admin** → **Connections** → bouton **+
 
 ---
 
-**Connexion `oracle_data`** — Oracle ECC *(optionnel)*
+**Connexion `ecc_data`** — Oracle ECC *(optionnel)*
 
 | Champ           | Valeur                   |
 |-----------------|--------------------------|
-| Connection Id   | `oracle_data`            |
+| Connection Id   | `ecc_data`            |
 | Connection Type | `ODBC`                   |
 | Host            | `base-oracle.domaine.fr` |
 | Port            | `1521`                   |
@@ -319,7 +319,7 @@ docker compose exec airflow-apiserver airflow connections add postgres_data \
   --conn-extra '{"options": "-c search_path=splus"}'
 
 # Connexion Oracle ECC (optionnel)
-docker compose exec airflow-apiserver airflow connections add oracle_data \
+docker compose exec airflow-apiserver airflow connections add ecc_data \
   --conn-type odbc \
   --conn-host base-oracle.domaine.fr \
   --conn-port 1521 \

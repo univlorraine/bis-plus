@@ -704,15 +704,15 @@ if ! airflow_exec connections add postgres_data \
 fi
 
 if [[ -n "$ORACLE_HOST" ]]; then
-    $DOCKER_CMD exec -T airflow-apiserver airflow connections delete oracle_data 2>/dev/null || true
-    if ! airflow_exec connections add oracle_data \
+    $DOCKER_CMD exec -T airflow-apiserver airflow connections delete ecc_data 2>/dev/null || true
+    if ! airflow_exec connections add ecc_data \
         --conn-type odbc \
         --conn-host "$ORACLE_HOST" \
         --conn-schema "$ORACLE_SID" \
         --conn-port "$ORACLE_PORT" \
         --conn-login "$ORACLE_LOGIN" \
         --conn-password "$ORACLE_PASSWORD"; then
-        log_error "Échec création connexion oracle_data"
+        log_error "Échec création connexion ecc_data"
     fi
 fi
 

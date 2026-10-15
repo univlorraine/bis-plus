@@ -490,8 +490,8 @@ Pour sauvegarder aussi la configuration Airflow (variables + connexions + .env) 
 **Quand** : vous avez besoin d'une table qui vit dans Oracle ECC (pas dans
 l'API AMUE).
 
-**Prérequis** : la connexion Airflow `oracle_data` doit être créée et
-valide (`./manage.sh conn-test oracle_data`).
+**Prérequis** : la connexion Airflow `ecc_data` doit être créée et
+valide (`./manage.sh conn-test ecc_data`).
 
 **Étapes** :
 
@@ -1222,7 +1222,7 @@ Liste complète : `config/airflow_variables.json`.
 |------------------|-----------|-----------------------------------------|
 | `oauth_api`      | HTTP      | API AMUE (OAuth2 client_credentials)    |
 | `postgres_data`  | Postgres  | Base métier (`splus*`) sur port 5433    |
-| `oracle_data`    | ODBC      | Oracle ECC (optionnel)                  |
+| `ecc_data`    | ODBC      | Oracle ECC (optionnel)                  |
 
 > Le `conn_id` AMUE est `oauth_api` (**pas** `amue_api`).
 

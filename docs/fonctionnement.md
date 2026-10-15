@@ -681,7 +681,7 @@ send_ecc_report             ← email récapitulatif ECC
 | Schéma d'écriture   | Schéma cible (inactif)      | Schéma inactif uniquement                 |
 | Switch de vues      | Oui (à chaque import)       | Non (sync vers actif sans switch)         |
 | Protection données  | `_source` tracé             | Lignes `_source='sifac_plus'` protégées   |
-| Connexion           | `oauth_api`                 | `oracle_data`                             |
+| Connexion           | `oauth_api`                 | `ecc_data`                             |
 
 **Variables de configuration** :
 

@@ -141,8 +141,8 @@ airflow connections add 'oauth_api' \
     --conn-host 'https://sandbox.api.amue.fr' \
     --conn-extra '{"token_url": "https://sandbox.auth.amue.fr/auth/fer/oauth/token", "api_base_url": "https://sandbox.api.amue.fr", "client_id": "...", "client_secret": "..."}'
 
-# Connexion Oracle ECC (optionnel, conn_id: oracle_data)
-airflow connections add 'oracle_data' \
+# Connexion Oracle ECC (optionnel, conn_id: ecc_data)
+airflow connections add 'ecc_data' \
     --conn-type 'odbc' \
     --conn-host 'base-oracle.domaine.fr' \
     --conn-schema 'Txx' \
@@ -151,7 +151,7 @@ airflow connections add 'oracle_data' \
 
 > Ces connexions peuvent aussi être importées depuis `config/airflow_connections.json` via l'UI Airflow (Admin → Connections → Import).
 
-> 📷 **Capture d'écran suggérée** : *Page Admin → Connections dans l'UI Airflow, montrant les 3 connexions créées (`postgres_data`, `oauth_api`, `oracle_data`) avec leur type et host respectifs.*
+> 📷 **Capture d'écran suggérée** : *Page Admin → Connections dans l'UI Airflow, montrant les 3 connexions créées (`postgres_data`, `oauth_api`, `ecc_data`) avec leur type et host respectifs.*
 
 ### Étape 5 : Configurer les variables Airflow
 

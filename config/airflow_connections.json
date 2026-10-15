@@ -16,7 +16,7 @@
       "options": "-c search_path=splus"
     }
   },
-  "oracle_data": {
+  "ecc_data": {
     "conn_type": "odbc",
     "host": "base-oracle.domaine.fr",
     "schema": "Txx",

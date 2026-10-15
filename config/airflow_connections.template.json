@@ -16,13 +16,13 @@
       "options": "-c search_path=${POSTGRES_DATA_SCHEMA}"
     }
   },
-  "oracle_data": {
+  "ecc_data": {
     "conn_type": "odbc",
-    "host": "${ORACLE_DATA_HOST}",
-    "schema": "${ORACLE_DATA_DB}",
-    "port": "${ORACLE_DATA_PORT}",
+    "host": "${ECC_DATA_HOST}",
+    "schema": "${ECC_DATA_DB}",
+    "port": "${ECC_DATA_PORT}",
     "extra": {
-      "options": "-c search_path=${ORACLE_DATA_SCHEMA}"
+      "options": "-c search_path=${ECC_DATA_SCHEMA}"
     }
   }
 }
