@@ -37,14 +37,16 @@ _TABLE = "splus_admin.amue_tables"
 # constantes, pas des entrées utilisateur.
 _SQL_SELECT_ALL = (
     f"SELECT table_name, enabled, primary_key, delta, "
-    f"fingerprint_api, fingerprint_local, setup_status "
+    f"fingerprint_api, fingerprint_local, setup_status, ecc_query "
     f"FROM {_TABLE} ORDER BY table_name"
 )
 _SQL_SELECT_ONE = (
     f"SELECT table_name, enabled, primary_key, delta, "
-    f"fingerprint_api, fingerprint_local, setup_status "
+    f"fingerprint_api, fingerprint_local, setup_status, ecc_query "
     f"FROM {_TABLE} WHERE table_name = %s"
 )
+_SQL_DELETE = f"DELETE FROM {_TABLE} WHERE table_name = %s RETURNING table_name"
+_SQL_SET_ENABLED = f"UPDATE {_TABLE} SET enabled = %s, updated_at = NOW() WHERE table_name = %s RETURNING table_name"
 _SQL_BATCH_UPDATE = (
     f"UPDATE {_TABLE} AS t\n"
     f"    SET fingerprint_api = v.fp_api,\n"
@@ -348,4 +350,111 @@ class TableConfigManager:
             'fingerprint_API': row[4] or '',
             'fingerprint_local':  row[5] or '',
             'setup_status':    row[6] if len(row) > 6 else 'pending',
+            'ecc_query':       row[7] if len(row) > 7 else None,
         }
+
+    # =========================================================================
+    # GESTION (retrait, activation, config avancée — DAG amue_table_manage)
+    # =========================================================================
+
+    def remove_table(self, table_name: str) -> bool:
+        """
+        Retire une table de splus_admin.amue_tables (dé-suivi uniquement).
+
+        N'affecte pas les données déjà importées dans splus_blue/splus_green :
+        seule la ligne de configuration est supprimée. Pour un DROP physique,
+        voir `./manage.sh remove-table --purge-data` (hors périmètre, action
+        irréversible qui reste volontairement CLI-only).
+
+        Args:
+            table_name: Nom de la table à retirer
+
+        Returns:
+            True si une ligne a été supprimée, False si la table n'existait pas
+        """
+        try:
+            row = self._hook.get_first(_SQL_DELETE, parameters=(table_name.upper(),))
+            removed = row is not None
+            if removed:
+                logger.info(f"[TABLE_CONFIG] Table retirée du suivi: {table_name}")
+            else:
+                logger.warning(f"[TABLE_CONFIG] Table absente, rien à retirer: {table_name}")
+            return removed
+        except Exception as e:
+            logger.error(f"[TABLE_CONFIG] Erreur retrait {table_name}: {e}")
+            raise
+
+    def set_enabled(self, table_name: str, enabled: bool) -> bool:
+        """
+        Active ou désactive une table (colonne enabled).
+
+        Args:
+            table_name: Nom de la table
+            enabled: True pour activer, False pour désactiver
+
+        Returns:
+            True si la table existait et a été mise à jour, False sinon
+        """
+        try:
+            row = self._hook.get_first(_SQL_SET_ENABLED, parameters=(enabled, table_name.upper()))
+            found = row is not None
+            if found:
+                logger.info(f"[TABLE_CONFIG] {table_name}: enabled={enabled}")
+            else:
+                logger.warning(f"[TABLE_CONFIG] Table absente: {table_name}")
+            return found
+        except Exception as e:
+            logger.error(f"[TABLE_CONFIG] Erreur set_enabled {table_name}: {e}")
+            raise
+
+    def save_advanced_config(
+        self,
+        table_name: str,
+        primary_key: Optional[str] = None,
+        delta: Optional[str] = None,
+        ecc_query: Optional[str] = None,
+    ) -> bool:
+        """
+        Met à jour primary_key/delta/ecc_query pour une table — seuls les champs
+        non None sont modifiés (un champ laissé vide dans le formulaire n'écrase
+        pas la valeur existante).
+
+        Args:
+            table_name: Nom de la table
+            primary_key: Nouvelles clés primaires (CSV) ou None pour ne pas toucher
+            delta: Nouvelle colonne delta ou None pour ne pas toucher
+            ecc_query: Nouvelle requête Oracle ECC ou None pour ne pas toucher
+
+        Returns:
+            True si la table existait et a été mise à jour, False sinon
+        """
+        sets, params = [], []
+        if primary_key is not None:
+            sets.append("primary_key = %s")
+            params.append(primary_key)
+        if delta is not None:
+            sets.append("delta = %s")
+            params.append(delta)
+        if ecc_query is not None:
+            sets.append("ecc_query = %s")
+            params.append(ecc_query)
+
+        if not sets:
+            logger.info(f"[TABLE_CONFIG] Aucun champ à mettre à jour pour {table_name}")
+            return self.get_table_metadata(table_name) is not None
+
+        sets.append("updated_at = NOW()")
+        sql = f"UPDATE {_TABLE} SET {', '.join(sets)} WHERE table_name = %s RETURNING table_name"
+        params.append(table_name.upper())
+
+        try:
+            row = self._hook.get_first(sql, parameters=tuple(params))
+            found = row is not None
+            if found:
+                logger.info(f"[TABLE_CONFIG] Config avancée mise à jour pour {table_name}")
+            else:
+                logger.warning(f"[TABLE_CONFIG] Table absente: {table_name}")
+            return found
+        except Exception as e:
+            logger.error(f"[TABLE_CONFIG] Erreur save_advanced_config {table_name}: {e}")
+            raise

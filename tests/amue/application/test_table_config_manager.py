@@ -228,3 +228,136 @@ class TestTableConfigManagerRowToDict:
         assert result['delta'] == ''
         assert result['fingerprint_API'] == ''
         assert result['fingerprint_local'] == ''
+
+    def test_row_to_dict_includes_ecc_query(self):
+        """ecc_query présent (8ème colonne) est remonté tel quel"""
+        from amue.application.table_config_manager import TableConfigManager
+
+        row = ('CSKS', True, 'BUKRS', 'AEDAT', 'fp_api', 'fp_local', 'ready', 'SELECT * FROM t')
+        result = TableConfigManager._row_to_dict(row)
+
+        assert result['ecc_query'] == 'SELECT * FROM t'
+
+    def test_row_to_dict_ecc_query_absent_defaults_none(self):
+        """Ligne sans ecc_query (6 colonnes, ancien format) → None, pas d'erreur"""
+        from amue.application.table_config_manager import TableConfigManager
+
+        row = ('CSKS', True, 'BUKRS', 'AEDAT', 'fp_api', 'fp_local')
+        result = TableConfigManager._row_to_dict(row)
+
+        assert result['ecc_query'] is None
+
+
+class TestTableConfigManagerRemoveTable:
+    """Tests pour remove_table"""
+
+    def test_remove_table_found(self):
+        """Retire une table existante, retourne True"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = ('CSKS',)
+
+        result = manager.remove_table('csks')
+
+        assert result is True
+        hook.get_first.assert_called_once()
+        assert hook.get_first.call_args[1]['parameters'] == ('CSKS',)
+
+    def test_remove_table_not_found(self):
+        """Table absente : retourne False, pas d'exception"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = None
+
+        result = manager.remove_table('UNKNOWN')
+
+        assert result is False
+
+    def test_remove_table_raises_on_db_error(self):
+        """Propagation de l'exception si erreur BDD"""
+        manager, hook = make_manager()
+        hook.get_first.side_effect = Exception("DB error")
+
+        with pytest.raises(Exception, match="DB error"):
+            manager.remove_table('CSKS')
+
+
+class TestTableConfigManagerSetEnabled:
+    """Tests pour set_enabled"""
+
+    def test_set_enabled_true(self):
+        """Active une table"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = ('CSKS',)
+
+        result = manager.set_enabled('csks', True)
+
+        assert result is True
+        assert hook.get_first.call_args[1]['parameters'] == (True, 'CSKS')
+
+    def test_set_enabled_false(self):
+        """Désactive une table"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = ('CSKS',)
+
+        result = manager.set_enabled('CSKS', False)
+
+        assert result is True
+        assert hook.get_first.call_args[1]['parameters'] == (False, 'CSKS')
+
+    def test_set_enabled_not_found(self):
+        """Table absente : retourne False"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = None
+
+        result = manager.set_enabled('UNKNOWN', True)
+
+        assert result is False
+
+
+class TestTableConfigManagerSaveAdvancedConfig:
+    """Tests pour save_advanced_config"""
+
+    def test_updates_only_provided_fields(self):
+        """Seuls les champs non-None apparaissent dans le SET"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = ('CSKS',)
+
+        result = manager.save_advanced_config('csks', primary_key='BUKRS,KOSTL')
+
+        assert result is True
+        call_args = hook.get_first.call_args
+        sql = call_args[0][0]
+        assert 'primary_key = %s' in sql
+        assert 'delta = %s' not in sql
+        assert 'ecc_query = %s' not in sql
+        assert call_args[1]['parameters'] == ('BUKRS,KOSTL', 'CSKS')
+
+    def test_updates_all_three_fields(self):
+        """Les trois champs ensemble génèrent un seul UPDATE"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = ('CSKS',)
+
+        manager.save_advanced_config(
+            'CSKS', primary_key='BUKRS', delta='AEDAT', ecc_query='SELECT 1'
+        )
+
+        call_args = hook.get_first.call_args
+        assert call_args[1]['parameters'] == ('BUKRS', 'AEDAT', 'SELECT 1', 'CSKS')
+
+    def test_no_fields_provided_checks_existence(self):
+        """Aucun champ fourni : ne fait pas d'UPDATE, vérifie juste l'existence"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = ('CSKS', True, '', '', '', '', 'ready', None)
+
+        result = manager.save_advanced_config('CSKS')
+
+        assert result is True
+        hook.run.assert_not_called()
+
+    def test_not_found(self):
+        """Table absente : retourne False"""
+        manager, hook = make_manager()
+        hook.get_first.return_value = None
+
+        result = manager.save_advanced_config('UNKNOWN', primary_key='X')
+
+        assert result is False
