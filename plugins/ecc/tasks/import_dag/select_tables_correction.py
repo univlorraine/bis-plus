@@ -3,10 +3,11 @@ import logging
 from typing import Dict, List
 
 from airflow.exceptions import AirflowException
-from airflow.sdk import get_current_context, task
+from airflow.sdk import task
 
+from amue.application.table_config_manager import TableConfigManager
 from common.application.bluegreen.bluegreen_manager import BlueGreenManager
-from common.infrastructure.database.hooks import create_postgres_hook
+from common.tasks.selected_tables import require_selected_tables
 from ecc.infrastructure.config.settings import ECCDefaults
 
 logger = logging.getLogger(__name__)
@@ -24,15 +25,7 @@ def select_tables_correction() -> List[Dict]:
     Returns:
         Liste de dicts par table × schéma sélectionnés.
     """
-    context = get_current_context()
-    dag_run = context.get('dag_run')
-    selected_tables = list((dag_run.conf or {}).get('selected_tables', [])) if dag_run else []
-
-    if not selected_tables:
-        raise AirflowException(
-            "[CORRECTION] selected_tables est requis. "
-            "Déclenchez via 'Trigger DAG w/ config' et sélectionnez les tables cibles."
-        )
+    selected_tables = require_selected_tables()
 
     logger.info(f"[CORRECTION] Tables ECC demandées: {selected_tables}")
 
@@ -55,21 +48,14 @@ def select_tables_correction() -> List[Dict]:
         schemas = [s for s in [active, inactive] if s]
         logger.warning(f"[CORRECTION] Pas d'inactif — import dans: {schemas}")
 
-    # Charge toutes les tables ECC et filtre sur la sélection
+    # Charge la config des tables (TableConfigManager) et filtre sur la sélection
     selected_lower = {t.lower() for t in selected_tables}
-    pg_hook = create_postgres_hook(schema='splus_admin')
-    all_rows = pg_hook.get_records(
-        """
-        SELECT table_name, ecc_query, primary_key
-        FROM splus_admin.amue_tables
-        WHERE enabled = TRUE
-          AND ecc_query IS NOT NULL
-          AND ecc_query != ''
-        ORDER BY table_name
-        """
-    )
-
-    rows = [(n, q, pk) for n, q, pk in all_rows if n.lower() in selected_lower]
+    all_config = TableConfigManager().get_tables_config()
+    rows = [
+        (c['table_name'], c['ecc_query'], c['primary_key'])
+        for c in all_config
+        if c['table_name'].lower() in selected_lower and c['enable'] and c.get('ecc_query')
+    ]
     unknown = selected_lower - {n.lower() for n, _, _ in rows}
     if unknown:
         raise AirflowException(

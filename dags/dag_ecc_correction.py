@@ -42,19 +42,10 @@ _log = logging.getLogger(__name__)
 def _fetch_available_ecc_tables() -> tuple[list[str], list[str]]:
     """Retourne (tables_avec_ecc_query, tables_amue_uniquement) depuis splus_admin.amue_tables."""
     try:
-        from common.infrastructure.database.hooks import create_postgres_hook
-        hook = create_postgres_hook(schema='splus_admin')
-        rows = hook.get_records(
-            """
-            SELECT table_name,
-                   (ecc_query IS NOT NULL AND ecc_query != '') AS has_ecc
-            FROM splus_admin.amue_tables
-            WHERE enabled = TRUE
-            ORDER BY table_name
-            """
-        )
-        with_ecc = [r[0] for r in rows if r[1]]
-        amue_only = [r[0] for r in rows if not r[1]]
+        from amue.application.table_config_manager import TableConfigManager
+        enabled = [t for t in TableConfigManager().get_tables_config() if t['enable']]
+        with_ecc = [t['table_name'] for t in enabled if t.get('ecc_query')]
+        amue_only = [t['table_name'] for t in enabled if not t.get('ecc_query')]
         return with_ecc, amue_only
     except Exception as exc:
         _log.debug(f"[PARAMS] DB indisponible au parsing du DAG: {exc}")

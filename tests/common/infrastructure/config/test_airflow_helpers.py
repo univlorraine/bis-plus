@@ -257,3 +257,56 @@ class TestAirflowVariableManagerSet:
 
         actual_value = mock_sdk_module.Variable.set.call_args[0][1]
         assert actual_value == "42"
+
+
+class TestAirflowVariableManagerGetOrRefreshJson:
+    """Tests pour AirflowVariableManager.get_or_refresh_json."""
+
+    def test_returns_fetch_result_and_caches_it(self):
+        """En cas de succès, retourne fetch_fn() et le met en cache."""
+        mock_sdk_module = MagicMock()
+        mock_sdk_module.Variable.set = MagicMock()
+
+        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+            result = AirflowVariableManager.get_or_refresh_json(
+                "my_cache", lambda: ["A", "B"]
+            )
+
+        assert result == ["A", "B"]
+        actual_value = mock_sdk_module.Variable.set.call_args[0][1]
+        assert json.loads(actual_value) == ["A", "B"]
+
+    def test_falls_back_to_cache_on_fetch_exception(self):
+        """Si fetch_fn() lève, retombe sur le contenu déjà en cache."""
+        mock_sdk_module = MagicMock()
+        mock_sdk_module.Variable.get.return_value = json.dumps(["CACHED"])
+
+        def _failing_fetch():
+            raise RuntimeError("DB indisponible")
+
+        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+            result = AirflowVariableManager.get_or_refresh_json("my_cache", _failing_fetch)
+
+        assert result == ["CACHED"]
+
+    def test_falls_back_to_empty_list_when_cache_never_set(self):
+        """Si fetch_fn() lève et qu'aucun cache n'existe encore, retourne []."""
+        def _failing_fetch():
+            raise RuntimeError("API indisponible")
+
+        with patch.dict('sys.modules', {'airflow.sdk': None, 'airflow.models': None}):
+            result = AirflowVariableManager.get_or_refresh_json("my_cache", _failing_fetch)
+
+        assert result == []
+
+    def test_uses_custom_log_label(self):
+        """log_label personnalisé n'affecte pas le comportement, juste les logs."""
+        mock_sdk_module = MagicMock()
+        mock_sdk_module.Variable.set = MagicMock()
+
+        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+            result = AirflowVariableManager.get_or_refresh_json(
+                "my_cache", lambda: ["X"], log_label="[CUSTOM]"
+            )
+
+        assert result == ["X"]

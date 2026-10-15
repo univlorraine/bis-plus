@@ -3,12 +3,13 @@ import logging
 from typing import Dict, List
 
 from airflow.exceptions import AirflowException
-from airflow.sdk import get_current_context, task
+from airflow.sdk import task
 
 from amue.infrastructure.hooks.amue_api_hook import AMUEAPIHook
 from amue.application.table_management.table_filter import AMUETableFilter
 from amue.application.api_source_factory import get_status_checker
 from amue.application.table_config_manager import TableConfigManager
+from common.tasks.selected_tables import require_selected_tables
 
 logger = logging.getLogger(__name__)
 
@@ -29,15 +30,7 @@ def select_tables_correction(bluegreen_ctx: Dict) -> List[Dict]:
     Returns:
         Liste de dicts contenant les infos de chaque table sélectionnée.
     """
-    context = get_current_context()
-    dag_run = context.get('dag_run')
-    selected_tables = list((dag_run.conf or {}).get('selected_tables', [])) if dag_run else []
-
-    if not selected_tables:
-        raise AirflowException(
-            "[CORRECTION] selected_tables est requis. "
-            "Déclenchez via 'Trigger DAG w/ config' et sélectionnez les tables cibles."
-        )
+    selected_tables = require_selected_tables()
 
     logger.info(f"[CORRECTION] Tables demandées: {selected_tables}")
 

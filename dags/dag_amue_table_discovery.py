@@ -42,7 +42,6 @@ WORKFLOW
 
 ================================================================================
 """
-import json
 import logging
 
 from airflow.models.param import Param
@@ -65,50 +64,28 @@ from common.infrastructure.config.airflow_helpers import AirflowVariableManager 
 _log = logging.getLogger(__name__)
 
 
-def _cached_discovered_tables() -> list:
-    """Dernier relevé connu (Variable écrite par discover_tables()), pour le repli."""
-    try:
-        raw = VarMgr.get(DISCOVERED_TABLES_VARIABLE, default=None)
-        return json.loads(raw) if raw else []
-    except Exception as exc:
-        _log.warning(
-            f"[DISCOVERY] Lecture Variable '{DISCOVERED_TABLES_VARIABLE}' impossible au parsing: "
-            f"{type(exc).__name__}: {exc}"
-        )
-        return []
-
-
-def _discovered_tables_choices() -> list:
+def _fetch_discovered_tables() -> list:
     """
     Tables exposées par le statut API AMUE et absentes de splus_admin.amue_tables —
     alimente le dropdown du Param 'tables_to_add'.
 
     Appelle la même API que discover_tables() (statut AMUE), directement au
     parsing du DAG, pour que le dropdown reflète l'état réel de l'API sans
-    attendre un run préalable. Protégé par try/except + repli sur le dernier
-    relevé connu (Variable DISCOVERED_TABLES_VARIABLE) : si l'API AMUE est
-    indisponible au moment du parsing, le parsing du DAG ne doit jamais échouer.
+    attendre un run préalable.
     """
-    try:
-        from amue.infrastructure.hooks.amue_api_hook import AMUEAPIHook
-        from amue.application.api_source_factory import get_status_checker
-        from amue.application.table_config_manager import TableConfigManager
+    from amue.infrastructure.hooks.amue_api_hook import AMUEAPIHook
+    from amue.application.api_source_factory import get_status_checker
+    from amue.application.table_config_manager import TableConfigManager
 
-        checker = get_status_checker(AMUEAPIHook())
-        available = set(checker.get_current_status().keys())
-        known = {t['table_name'] for t in TableConfigManager().get_tables_config()}
-        new = sorted(available - known)
-        VarMgr.set(DISCOVERED_TABLES_VARIABLE, new)
-        return new
-    except Exception as exc:
-        _log.warning(
-            f"[DISCOVERY] Appel API AMUE impossible au parsing — repli sur le dernier "
-            f"relevé connu ({DISCOVERED_TABLES_VARIABLE}): {type(exc).__name__}: {exc}"
-        )
-        return _cached_discovered_tables()
+    checker = get_status_checker(AMUEAPIHook())
+    available = set(checker.get_current_status().keys())
+    known = {t['table_name'] for t in TableConfigManager().get_tables_config()}
+    return sorted(available - known)
 
 
-_TABLES_TO_ADD_CHOICES = _discovered_tables_choices()
+_TABLES_TO_ADD_CHOICES = VarMgr.get_or_refresh_json(
+    DISCOVERED_TABLES_VARIABLE, _fetch_discovered_tables, log_label='[DISCOVERY]'
+)
 
 
 @dag(

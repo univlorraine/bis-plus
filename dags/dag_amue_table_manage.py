@@ -64,48 +64,23 @@ _log = logging.getLogger(__name__)
 _KNOWN_TABLES_VARIABLE = 'amue_known_tables_cache'
 
 
-def _cached_table_choices() -> list:
-    """Dernier relevé connu (Variable écrite ci-dessous), pour le repli si la BDD est indisponible."""
-    try:
-        import json
-        raw = VarMgr.get(_KNOWN_TABLES_VARIABLE, default=None)
-        return json.loads(raw) if raw else []
-    except Exception as exc:
-        _log.warning(
-            f"[TABLE_MANAGE] Lecture Variable '{_KNOWN_TABLES_VARIABLE}' impossible au parsing: "
-            f"{type(exc).__name__}: {exc}"
-        )
-        return []
-
-
-def _table_choices() -> list:
+def _fetch_table_choices() -> list:
     """
     Tables actuellement suivies dans splus_admin.amue_tables — alimente le
     dropdown du Param 'table'.
 
     Interroge la BDD directement au parsing du DAG (même principe que
-    amue_table_discovery pour son propre dropdown), protégé par try/except +
-    repli sur le dernier relevé connu : si la BDD est indisponible au moment
-    du parsing, celui-ci ne doit jamais échouer. Le nombre de tables évolue
-    au fil du temps (ajouts/retraits), donc cette liste n'est jamais figée
-    en dur dans le code.
+    amue_table_discovery pour son propre dropdown). Le nombre de tables
+    évolue au fil du temps (ajouts/retraits), donc cette liste n'est jamais
+    figée en dur dans le code.
     """
-    try:
-        import json
-        from amue.application.table_config_manager import TableConfigManager
-
-        names = sorted(t['table_name'] for t in TableConfigManager().get_tables_config())
-        VarMgr.set(_KNOWN_TABLES_VARIABLE, json.dumps(names))
-        return names
-    except Exception as exc:
-        _log.warning(
-            f"[TABLE_MANAGE] Lecture de splus_admin.amue_tables impossible au parsing — repli "
-            f"sur le dernier relevé connu ({_KNOWN_TABLES_VARIABLE}): {type(exc).__name__}: {exc}"
-        )
-        return _cached_table_choices()
+    from amue.application.table_config_manager import TableConfigManager
+    return sorted(t['table_name'] for t in TableConfigManager().get_tables_config())
 
 
-_TABLE_CHOICES = _table_choices()
+_TABLE_CHOICES = VarMgr.get_or_refresh_json(
+    _KNOWN_TABLES_VARIABLE, _fetch_table_choices, log_label='[TABLE_MANAGE]'
+)
 
 
 @dag(

@@ -52,13 +52,10 @@ _log = logging.getLogger(__name__)
 def _fetch_available_tables() -> tuple[list[str], list[str]]:
     """Retourne (tables_activées, tables_désactivées) depuis splus_admin.amue_tables."""
     try:
-        from common.infrastructure.database.hooks import create_postgres_hook
-        hook = create_postgres_hook(schema='splus_admin')
-        rows = hook.get_records(
-            "SELECT table_name, enabled FROM splus_admin.amue_tables ORDER BY table_name"
-        )
-        enabled = [r[0] for r in rows if r[1]]
-        disabled = [r[0] for r in rows if not r[1]]
+        from amue.application.table_config_manager import TableConfigManager
+        tables = TableConfigManager().get_tables_config()
+        enabled = [t['table_name'] for t in tables if t['enable']]
+        disabled = [t['table_name'] for t in tables if not t['enable']]
         return enabled, disabled
     except Exception as exc:
         _log.warning(f"[PARAMS] DB indisponible au parsing du DAG: {type(exc).__name__}: {exc}")

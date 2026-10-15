@@ -257,6 +257,15 @@ class AMUEConfig:
     Voir la docstring du module pour la liste complète des variables.
     """
 
+    # Bornes partagées avec le formulaire de dags/dag_amue_settings.py (Param
+    # minimum/maximum) — une seule source pour la validation et pour le form.
+    API_RETRIES_BOUNDS = (1, 10)
+    API_RETRY_DELAY_BOUNDS = (1, 300)
+    POLLING_INTERVAL_BOUNDS = (1, 120)
+    POLLING_MAX_WAIT_BOUNDS = (1, 24)
+    BATCH_SIZE_BOUNDS = (100, 50000)
+    SMTP_PORT_BOUNDS = (1, 65535)
+
     # --- API ---
     universite: str                     # Variable: universite (obligatoire)
     api_endpoint_admin: str             # Variable: api_endpoint_admin (obligatoire)
@@ -300,39 +309,45 @@ class AMUEConfig:
             )
 
     def _validate_retries(self) -> None:
-        """Valide: amue_api_max_retries (1-10), amue_api_retry_delay_seconds (1-300)"""
-        if not 1 <= self.api_max_retries <= 10:
+        """Valide: amue_api_max_retries, amue_api_retry_delay_seconds (bornes: cf. *_BOUNDS)"""
+        lo, hi = self.API_RETRIES_BOUNDS
+        if not lo <= self.api_max_retries <= hi:
             raise ValueError(
-                f"api_max_retries doit être entre 1 et 10 (reçu: {self.api_max_retries})"
+                f"api_max_retries doit être entre {lo} et {hi} (reçu: {self.api_max_retries})"
             )
-        if not 1 <= self.api_retry_delay_seconds <= 300:
+        lo, hi = self.API_RETRY_DELAY_BOUNDS
+        if not lo <= self.api_retry_delay_seconds <= hi:
             raise ValueError(
-                f"api_retry_delay_seconds doit être entre 1 et 300 (reçu: {self.api_retry_delay_seconds})"
+                f"api_retry_delay_seconds doit être entre {lo} et {hi} (reçu: {self.api_retry_delay_seconds})"
             )
 
     def _validate_polling(self) -> None:
-        """Valide: amue_polling_interval_minutes (1-120), amue_max_wait_hours (1-24)"""
-        if not 1 <= self.polling_interval_minutes <= 120:
+        """Valide: amue_polling_interval_minutes, amue_max_wait_hours (bornes: cf. *_BOUNDS)"""
+        lo, hi = self.POLLING_INTERVAL_BOUNDS
+        if not lo <= self.polling_interval_minutes <= hi:
             raise ValueError(
-                f"polling_interval_minutes doit être entre 1 et 120 (reçu: {self.polling_interval_minutes})"
+                f"polling_interval_minutes doit être entre {lo} et {hi} (reçu: {self.polling_interval_minutes})"
             )
-        if not 1 <= self.polling_max_wait_hours <= 24:
+        lo, hi = self.POLLING_MAX_WAIT_BOUNDS
+        if not lo <= self.polling_max_wait_hours <= hi:
             raise ValueError(
-                f"polling_max_wait_hours doit être entre 1 et 24 (reçu: {self.polling_max_wait_hours})"
+                f"polling_max_wait_hours doit être entre {lo} et {hi} (reçu: {self.polling_max_wait_hours})"
             )
 
     def _validate_batch_size(self) -> None:
-        """Valide: amue_import_batch_size (100-50000)"""
-        if not 100 <= self.import_batch_size <= 50000:
+        """Valide: amue_import_batch_size (bornes: cf. BATCH_SIZE_BOUNDS)"""
+        lo, hi = self.BATCH_SIZE_BOUNDS
+        if not lo <= self.import_batch_size <= hi:
             raise ValueError(
-                f"import_batch_size doit être entre 100 et 50000 (reçu: {self.import_batch_size})"
+                f"import_batch_size doit être entre {lo} et {hi} (reçu: {self.import_batch_size})"
             )
 
     def _validate_email(self) -> None:
-        """Valide: smtp_port (1-65535), smtp_mail_from (format email)"""
-        if not 1 <= self.smtp_port <= 65535:
+        """Valide: smtp_port (bornes: cf. SMTP_PORT_BOUNDS), smtp_mail_from (format email)"""
+        lo, hi = self.SMTP_PORT_BOUNDS
+        if not lo <= self.smtp_port <= hi:
             raise ValueError(
-                f"smtp_port doit être entre 1 et 65535 (reçu: {self.smtp_port})"
+                f"smtp_port doit être entre {lo} et {hi} (reçu: {self.smtp_port})"
             )
         if not self.smtp_from or '@' not in self.smtp_from:
             raise ValueError(

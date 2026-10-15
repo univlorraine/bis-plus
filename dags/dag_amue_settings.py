@@ -11,8 +11,8 @@ déclenchement unique pour modifier les variables listées dans
 config/airflow_variables.json, avec :
     - menu déroulant pour les valeurs à choix limité (ex: amue_api_source)
     - cases à cocher pour les booléens
-    - bornes min/max pour les entiers (alignées sur les validations de
-      plugins/amue/utils/config/settings.py)
+    - bornes min/max pour les entiers, lues directement sur AMUEConfig.*_BOUNDS
+      (plugins/amue/infrastructure/config/settings.py) — pas recopiées
 
 et écrit les valeurs choisies dans les Variables Airflow correspondantes.
 
@@ -41,6 +41,7 @@ from pathlib import Path
 from airflow.models.param import Param
 from airflow.sdk import dag, task
 
+from amue.infrastructure.config.settings import AMUEConfig
 from amue.infrastructure.notifications import send_failure_notification
 from common.dags import DEFAULT_START_DATE, standard_default_args
 from common.infrastructure.config.airflow_helpers import AirflowVariableManager as VarMgr
@@ -173,9 +174,10 @@ def _v(key: str, default):
         'amue_import_batch_size': Param(
             default=_v('amue_import_batch_size', 5000),
             type='integer',
-            minimum=100,
-            maximum=50000,
-            description='Nombre de lignes par batch d\'import AMUE (100-50000).',
+            minimum=AMUEConfig.BATCH_SIZE_BOUNDS[0],
+            maximum=AMUEConfig.BATCH_SIZE_BOUNDS[1],
+            description="Nombre de lignes par batch d'import AMUE "
+                        f"({AMUEConfig.BATCH_SIZE_BOUNDS[0]}-{AMUEConfig.BATCH_SIZE_BOUNDS[1]}).",
         ),
         'amue_import_parallel_workers': Param(
             default=_v('amue_import_parallel_workers', 1),
@@ -187,16 +189,18 @@ def _v(key: str, default):
         'amue_api_max_retries': Param(
             default=_v('amue_api_max_retries', 3),
             type='integer',
-            minimum=1,
-            maximum=10,
-            description="Nombre max de tentatives API AMUE en cas d'erreur (1-10).",
+            minimum=AMUEConfig.API_RETRIES_BOUNDS[0],
+            maximum=AMUEConfig.API_RETRIES_BOUNDS[1],
+            description="Nombre max de tentatives API AMUE en cas d'erreur "
+                        f"({AMUEConfig.API_RETRIES_BOUNDS[0]}-{AMUEConfig.API_RETRIES_BOUNDS[1]}).",
         ),
         'amue_api_retry_delay_seconds': Param(
             default=_v('amue_api_retry_delay_seconds', 30),
             type='integer',
-            minimum=1,
-            maximum=300,
-            description='Délai entre tentatives API AMUE, en secondes (1-300).',
+            minimum=AMUEConfig.API_RETRY_DELAY_BOUNDS[0],
+            maximum=AMUEConfig.API_RETRY_DELAY_BOUNDS[1],
+            description="Délai entre tentatives API AMUE, en secondes "
+                        f"({AMUEConfig.API_RETRY_DELAY_BOUNDS[0]}-{AMUEConfig.API_RETRY_DELAY_BOUNDS[1]}).",
         ),
         'amue_force_import': Param(
             default=_v('amue_force_import', False),
@@ -208,16 +212,18 @@ def _v(key: str, default):
         'amue_polling_interval_minutes': Param(
             default=_v('amue_polling_interval_minutes', 10),
             type='integer',
-            minimum=1,
-            maximum=120,
-            description='Intervalle entre vérifications de disponibilité API, en minutes (1-120).',
+            minimum=AMUEConfig.POLLING_INTERVAL_BOUNDS[0],
+            maximum=AMUEConfig.POLLING_INTERVAL_BOUNDS[1],
+            description="Intervalle entre vérifications de disponibilité API, en minutes "
+                        f"({AMUEConfig.POLLING_INTERVAL_BOUNDS[0]}-{AMUEConfig.POLLING_INTERVAL_BOUNDS[1]}).",
         ),
         'amue_max_wait_hours': Param(
             default=_v('amue_max_wait_hours', 6),
             type='integer',
-            minimum=1,
-            maximum=24,
-            description="Durée max d'attente de l'API AMUE, en heures (1-24).",
+            minimum=AMUEConfig.POLLING_MAX_WAIT_BOUNDS[0],
+            maximum=AMUEConfig.POLLING_MAX_WAIT_BOUNDS[1],
+            description="Durée max d'attente de l'API AMUE, en heures "
+                        f"({AMUEConfig.POLLING_MAX_WAIT_BOUNDS[0]}-{AMUEConfig.POLLING_MAX_WAIT_BOUNDS[1]}).",
         ),
         'amue_polling_exponential_backoff': Param(
             default=_v('amue_polling_exponential_backoff', False),
@@ -296,9 +302,9 @@ def _v(key: str, default):
         'smtp_port': Param(
             default=_v('smtp_port', 1025),
             type='integer',
-            minimum=1,
-            maximum=65535,
-            description='Port SMTP (1-65535).',
+            minimum=AMUEConfig.SMTP_PORT_BOUNDS[0],
+            maximum=AMUEConfig.SMTP_PORT_BOUNDS[1],
+            description=f"Port SMTP ({AMUEConfig.SMTP_PORT_BOUNDS[0]}-{AMUEConfig.SMTP_PORT_BOUNDS[1]}).",
         ),
         'smtp_use_tls': Param(
             default=_v('smtp_use_tls', False),

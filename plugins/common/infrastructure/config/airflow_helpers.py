@@ -170,6 +170,41 @@ class AirflowVariableManager:
         return value
 
     @staticmethod
+    def get_or_refresh_json(cache_variable: str, fetch_fn, log_label: Optional[str] = None) -> Any:
+        """
+        Calcule fetch_fn() et met le résultat en cache dans `cache_variable` (JSON).
+
+        Si fetch_fn() lève une exception (DB/API indisponible, typiquement au
+        parsing d'un DAG), retombe sur le dernier résultat mis en cache — ou
+        [] si rien n'a jamais été mis en cache. Le parsing du DAG ne doit
+        jamais échouer à cause d'une source de données temporairement
+        indisponible.
+
+        Args:
+            cache_variable: nom de la Variable Airflow utilisée comme cache
+            fetch_fn: callable sans argument retournant une valeur sérialisable JSON
+            log_label: préfixe des logs (ex. '[DISCOVERY]'); défaut dérivé de cache_variable
+
+        Returns:
+            Le résultat de fetch_fn(), ou le contenu du cache en cas d'échec.
+        """
+        label = log_label or f"[{cache_variable.upper()}]"
+        try:
+            result = fetch_fn()
+            AirflowVariableManager.set(cache_variable, result)
+            return result
+        except Exception as exc:
+            logger.warning(
+                f"{label} Récupération impossible au parsing du DAG — repli sur le "
+                f"cache '{cache_variable}': {type(exc).__name__}: {exc}"
+            )
+            raw = AirflowVariableManager.get(cache_variable, default=None)
+            try:
+                return json.loads(raw) if raw else []
+            except (TypeError, ValueError):
+                return []
+
+    @staticmethod
     def get_required(key: str, error_msg: Optional[str] = None) -> str:
         """Récupère une variable Airflow requise. Lève AirflowException si absente."""
         from airflow.exceptions import AirflowException
