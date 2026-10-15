@@ -319,6 +319,19 @@ def _v(key: str, default):
             type='string',
             description="Nom d'expéditeur affiché dans les emails.",
         ),
+        'smtp_username': Param(
+            default=_v('smtp_username', ''),
+            type='string',
+            description="Login SMTP (optionnel — vide = pas d'authentification).",
+        ),
+        'smtp_password': Param(
+            default=_v('smtp_password', ''),
+            type='string',
+            description=(
+                "Mot de passe SMTP (optionnel — vide = pas d'authentification). "
+                "⚠️ Affiché en clair dans ce formulaire, comme toute valeur par défaut d'un Param Airflow."
+            ),
+        ),
     },
 
     on_failure_callback=send_failure_notification,

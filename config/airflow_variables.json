@@ -30,6 +30,8 @@
   "smtp_timeout": "30",
   "smtp_mail_from": "airflow@amue.local",
   "smtp_sender_name": "Airflow",
+  "smtp_username": "",
+  "smtp_password": "",
   "TYPE_MAPPING_SQLITE_TO_POSTGRES": {
     "TEXT": "TEXT",
     "CLOB": "TEXT",
