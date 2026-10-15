@@ -446,6 +446,16 @@ en séquence autour de `amue_multi_table_import` :
 Dans l'UI, vous verrez apparaître des tâches `trigger_pre_import_*` et
 `trigger_post_import_*` dans le graphe du DAG principal.
 
+> ⚠️ Ces deux variables sont lues au **parsing** du DAG (pas à l'exécution) :
+> après un `var-set`, faites `./manage.sh refresh-plugins` pour que le
+> scheduler relise le fichier et que le changement prenne effet — même
+> piège que pour les horaires cron ([3.6](#36-modifier-lheure-dun-import)).
+>
+> Un `dag_id` qui n'existe pas dans `dags/` au moment du parsing est
+> rejeté à la soumission du formulaire `amue_settings` (liste à choix
+> contraint, pas de texte libre) — une faute de frappe ne peut plus
+> passer silencieusement jusqu'au déclenchement réel.
+
 ### 3.12 Renouveler les credentials OAuth AMUE
 
 **Quand** : AMUE a tourné votre `client_secret`, ou vous passez de

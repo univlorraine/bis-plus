@@ -237,13 +237,17 @@ def _v(key: str, default):
             default=_v('amue_pre_import_dags', []),
             type='array',
             examples=_KNOWN_DAG_IDS,
-            description="Liste des dag_id à déclencher avant l'import AMUE.",
+            items={'enum': _KNOWN_DAG_IDS},
+            description="Liste des dag_id à déclencher avant l'import AMUE. "
+                        "Un dag_id hors de la liste connue au parsing est rejeté à la soumission.",
         ),
         'amue_post_import_dags': Param(
             default=_v('amue_post_import_dags', []),
             type='array',
             examples=_KNOWN_DAG_IDS,
-            description="Liste des dag_id à déclencher après l'import AMUE.",
+            items={'enum': _KNOWN_DAG_IDS},
+            description="Liste des dag_id à déclencher après l'import AMUE. "
+                        "Un dag_id hors de la liste connue au parsing est rejeté à la soumission.",
         ),
 
         # --- Purge ---
