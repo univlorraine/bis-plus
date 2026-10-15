@@ -1136,13 +1136,28 @@ cmd_config_validate() {
     local _conns_json
     _conns_json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections list --output json 2>/dev/null || echo "[]")
 
-    for conn_id in oauth_api postgres_data; do
-        local login
-        login=$(printf '%s' "$_conns_json" | jq -r --arg c "$conn_id" '.[] | select(.conn_id == $c) | .login // ""')
-        if [[ -n "$login" ]]; then
-            echo "  ✓ $conn_id (login: $login)"
+    # Liste des connexions attendues lue depuis config/airflow_connections.json (source unique) —
+    # pas de liste codée en dur ici : une nouvelle connexion ajoutée à ce fichier est vérifiée
+    # automatiquement, sans modification de manage.sh.
+    local _known_conns
+    if [[ -f "config/airflow_connections.json" ]]; then
+        _known_conns=$(jq -r 'keys[]' config/airflow_connections.json 2>/dev/null)
+    fi
+    if [[ -z "$_known_conns" ]]; then
+        log_warning "config/airflow_connections.json introuvable ou vide — vérification des connexions ignorée"
+    fi
+
+    for conn_id in $_known_conns; do
+        # Présence de la connexion elle-même, pas de son login : certains types (kafka, http
+        # avec client_id/secret dans .extra) n'ont légitimement pas de login/password.
+        local exists
+        exists=$(printf '%s' "$_conns_json" | jq -r --arg c "$conn_id" 'any(.[]; .conn_id == $c)')
+        if [[ "$exists" == "true" ]]; then
+            local login
+            login=$(printf '%s' "$_conns_json" | jq -r --arg c "$conn_id" '.[] | select(.conn_id == $c) | .login // ""')
+            echo "  ✓ $conn_id${login:+ (login: $login)}"
         else
-            echo "  ✗ $conn_id (connexion absente ou sans credentials)"
+            echo "  ✗ $conn_id (connexion absente)"
             ((errors+=1))
         fi
     done
