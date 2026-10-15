@@ -32,7 +32,8 @@ import logging
 from airflow.models.param import Param
 from airflow.sdk import dag
 
-from amue.infrastructure.notifications import dag_failure_rollback, send_failure_notification
+from amue.infrastructure.bluegreen_callbacks import dag_failure_rollback
+from amue.infrastructure.notifications import send_failure_notification
 from amue.tasks.import_dag import (
     check_setup_status,
     import_data,

@@ -184,7 +184,7 @@ class BaseNotificationService:
         tables_failed = data.get('tables_failed', 0)
         source = data.get('sync_source', data.get('source', '?'))
         target = data.get('sync_target', data.get('target', '?'))
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         context = {
             'title': data.get('title', f"Synchronisation {self.SYSTEM_NAME} Réussie"),
@@ -224,7 +224,7 @@ class BaseNotificationService:
 
         previous = data.get('previous_active', '?')
         new_active = data.get('new_active', '?')
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         context = {
             'title': data.get('title', f"Rollback {self.SYSTEM_NAME} Réussi"),
@@ -258,7 +258,7 @@ class BaseNotificationService:
         ok = data.get('ok', 0)
         ko = data.get('ko', 0)
         target_schema = data.get('target_schema', '?')
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         ko_label = f" — {ko} erreur(s)" if ko > 0 else ''
         context = {
@@ -298,7 +298,7 @@ class BaseNotificationService:
 
         added = data.get('added', [])
         unknown = data.get('unknown', [])
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         suffix = f" — {len(unknown)} ignoré(s)" if unknown else ''
         context = {
@@ -336,7 +336,7 @@ class BaseNotificationService:
 
         lock_info = data.get('lock_info')
         is_stale = bool(lock_info and lock_info.get('is_stale'))
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         context = {
             'title': data.get('title', f"État système {self.SYSTEM_NAME}"),
@@ -365,7 +365,7 @@ class BaseNotificationService:
 
         table = data.get('table', '?')
         action = data.get('action', '?')
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         context = {
             'title': data.get('title', f"Gestion de table {self.SYSTEM_NAME} — {table}"),
@@ -391,7 +391,7 @@ class BaseNotificationService:
 
         ko = data.get('ko', 0)
         target_schema = data.get('target_schema', '?')
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         context = {
             'title': data.get('title', f"Import {self.SYSTEM_NAME} — {ko} vue(s) custom en échec"),
@@ -425,7 +425,7 @@ class BaseNotificationService:
 
         tables_blocked = data.get('tables_blocked', [])
         tables_error = data.get('tables_error', [])
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
 
         context = {
             'title': data.get('title', f"Anomalie Setup {self.SYSTEM_NAME}"),

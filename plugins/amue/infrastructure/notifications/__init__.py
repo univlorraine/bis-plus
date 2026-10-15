@@ -59,7 +59,7 @@ from amue.infrastructure.notifications.templates import NotificationTemplates
 from amue.infrastructure.notifications.notifier import NotificationService
 
 # Callbacks Airflow
-from amue.infrastructure.notifications.callbacks import send_failure_notification, send_success_notification, dag_failure_rollback
+from amue.infrastructure.notifications.callbacks import send_failure_notification, send_success_notification
 
 __all__ = [
     # Service email
@@ -73,5 +73,4 @@ __all__ = [
     # Callbacks
     'send_failure_notification',
     'send_success_notification',
-    'dag_failure_rollback',
 ]

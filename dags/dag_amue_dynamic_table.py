@@ -70,7 +70,8 @@ import json
 
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.sdk import dag
-from amue.infrastructure.notifications import send_failure_notification, dag_failure_rollback
+from amue.infrastructure.bluegreen_callbacks import dag_failure_rollback
+from amue.infrastructure.notifications import send_failure_notification
 from amue.infrastructure.sensors.amue_api_sensor import AMUEAPISensor
 from amue.tasks.import_dag import (
     init_bluegreen,

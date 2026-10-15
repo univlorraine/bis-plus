@@ -3,10 +3,9 @@
 
 Service de notification pour les DAGs AMUE."""
 import logging
-from datetime import datetime
 from typing import Any, Dict, List
 
-from common.infrastructure.notifications.base_notifier import BaseNotificationService, _TZ_PARIS
+from common.infrastructure.notifications.base_notifier import BaseNotificationService
 from common.infrastructure.notifications.subject_template import render_subject
 from amue.infrastructure.notifications.templates import NotificationTemplates
 from common.infrastructure.config.airflow_helpers import AirflowVariableManager as VarMgr
@@ -37,7 +36,7 @@ class NotificationService(BaseNotificationService):
     def _build_error_subject(self, context: Dict[str, Any]) -> str:
         """Construit le sujet de l'email d'erreur (surchargeable via la variable
         Airflow `amue_mail_subject_error`, gabarit `str.format`)."""
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
         dag_id = context.get('dag_id', 'unknown')
         fallback = f"[ERREUR] Import AMUE - {dag_id} - {date_str}"
         return render_subject(
@@ -49,7 +48,7 @@ class NotificationService(BaseNotificationService):
     def _build_success_subject(self, context: Dict[str, Any]) -> str:
         """Construit le sujet de l'email de succès (surchargeable via la variable
         Airflow `amue_mail_subject_success`, gabarit `str.format`)."""
-        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+        date_str = self._format_date(None)
         tables_count = len(context.get('tables_imported', []))
         total_rows = context.get('total_rows', 0)
         fallback = f"[SUCCÈS] Import AMUE - {tables_count} table(s) - {total_rows:,} nouvelles lignes - {date_str}"
