@@ -119,7 +119,10 @@ def _v(key: str, default):
         'amue_sync_schedule': Param(
             default=_v('amue_sync_schedule', '0 6 * * *'),
             type='string',
-            description='Planification de la synchronisation blue/green (cron).',
+            description=(
+                "Planification de la synchronisation blue/green (cron). "
+                "⚠️ Sans effet : amue_sync_schemas a schedule=None (déclenchement manuel/en cascade uniquement)."
+            ),
         ),
         'amue_monitor_schedule': Param(
             default=_v('amue_monitor_schedule', '0 22 * * *'),
@@ -129,7 +132,10 @@ def _v(key: str, default):
         'ecc_import_schedule': Param(
             default=_v('ecc_import_schedule', '0 4 * * *'),
             type='string',
-            description="Planification de l'import ECC (cron).",
+            description=(
+                "Planification de l'import ECC (cron). "
+                "⚠️ Sans effet : ecc_multi_table_import a schedule=None (déclenchement manuel/en cascade uniquement)."
+            ),
         ),
 
         # --- Université / API AMUE ---
@@ -238,6 +244,17 @@ def _v(key: str, default):
             type='array',
             examples=_KNOWN_DAG_IDS,
             description="Liste des dag_id à déclencher après l'import AMUE.",
+        ),
+
+        # --- Purge ---
+        'amue_tables_to_purge': Param(
+            default=_v('amue_tables_to_purge', []),
+            type='array',
+            description=(
+                "Noms de tables (parmi celles importées) à TRUNCATE avant l'appel API, "
+                "pour forcer un import complet et éliminer les lignes orphelines. "
+                "Insensible à la casse. Vide = aucune purge."
+            ),
         ),
 
         # --- ECC ---
