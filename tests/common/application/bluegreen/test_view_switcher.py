@@ -552,6 +552,47 @@ class TestViewSwitcherCustomViews:
         # Exactement 2 appels (DROP + CREATE pour csks), rien de plus
         assert mock_cursor.execute.call_count == 2
 
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_custom_view_referencing_splus_is_rejected_without_executing(self, mock_create_hook, tmp_path):
+        """Une vue custom qui LIT depuis splus.<vue> (vue-de-vue) est rejetée avant exécution,
+        sans bloquer les autres fichiers (best-effort)."""
+        bad_file = tmp_path / "01_bad.sql"
+        bad_file.write_text(
+            "DROP VIEW IF EXISTS splus.v_bad;\n"
+            "CREATE VIEW splus.v_bad AS SELECT * FROM splus.v_other;",
+            encoding="utf-8",
+        )
+        good_file = tmp_path / "02_good.sql"
+        good_file.write_text(
+            "DROP VIEW IF EXISTS splus.v_good;\n"
+            "CREATE VIEW splus.v_good AS SELECT id FROM {target_schema}.csks;",
+            encoding="utf-8",
+        )
+
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=tmp_path)
+        result = switcher.refresh_custom_views('splus_green')
+
+        assert result["ok"] == 1
+        assert result["ko"] == 1
+        assert result["files_processed"] == ["02_good.sql"]
+        assert result["files_failed"][0]["filename"] == "01_bad.sql"
+        assert "vue-de-vue" in result["files_failed"][0]["error"]
+        # Seul le fichier valide a réellement été exécuté contre la base
+        assert mock_cursor.execute.call_count == 1
+        executed_sql = mock_cursor.execute.call_args[0][0]
+        assert "v_good" in executed_sql
+
 
 class TestViewSwitcherCurrentTarget:
     """Tests pour la détection du schéma cible actuel"""

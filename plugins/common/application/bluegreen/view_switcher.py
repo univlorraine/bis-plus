@@ -45,6 +45,12 @@ logger = logging.getLogger(__name__)
 CUSTOM_VIEWS_DIR = Path(__file__).parents[4] / "scripts" / "sql" / "custom_views"
 VALID_TARGET_SCHEMAS = {"splus_blue", "splus_green"}
 
+# Règle "pas de vue-de-vue" (scripts/sql/custom_views/README.md) : une vue custom ne doit
+# jamais LIRE depuis splus.<vue> (FROM/JOIN) sous peine de casser l'atomicité du switch
+# Blue/Green. Contrairement à une erreur SQL, cette violation s'exécute sans erreur —
+# elle doit donc être détectée avant exécution, pas laissée au try/except.
+_FORBIDDEN_VIEW_READ_RE = re.compile(r'\b(from|join)\s+splus\.', re.IGNORECASE)
+
 
 class ViewSwitcher:
     """
@@ -263,7 +269,14 @@ class ViewSwitcher:
         for sql_file in sorted(self.custom_views_dir.glob("*.sql")):
             content = ""
             try:
-                content = read_sql_file(sql_file).replace("{target_schema}", target_schema)
+                content = read_sql_file(sql_file)
+                bad_ref = _FORBIDDEN_VIEW_READ_RE.search(content)
+                if bad_ref:
+                    raise ValueError(
+                        f"référence interdite à splus.<vue> en lecture (vue-de-vue) : "
+                        f"{bad_ref.group(0).strip()!r} — voir scripts/sql/custom_views/README.md"
+                    )
+                content = content.replace("{target_schema}", target_schema)
                 cursor.execute(content)
                 conn_mgr.commit()
                 logger.info(f"[VIEW_SWITCH] Vue custom OK: {sql_file.name}")

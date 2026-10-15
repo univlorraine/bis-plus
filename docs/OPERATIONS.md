@@ -266,6 +266,9 @@ plus des vues "1 pour 1" sur les tables AMUE.
    > le schéma actif). **Ne référencez pas `splus.<vue>`** dans ces fichiers :
    > cela créerait une vue-sur-une-vue qui briserait l'atomicité du switch
    > Blue/Green (anti-pattern documenté dans `scripts/sql/custom_views/README.md`).
+   > `amue_refresh_views` rejette désormais automatiquement tout fichier qui
+   > viole cette règle (sans l'exécuter) et le signale dans son rapport —
+   > vous n'avez rien à vérifier manuellement avant de déclencher le DAG.
 
 2. **Appliquer la vue** :
 
