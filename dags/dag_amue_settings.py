@@ -423,6 +423,11 @@ def _v(key: str, default):
             type='string',
             description="Sujet du rapport de découverte de tables. Placeholders : {system}, {added_count}, {unknown_count}, {suffix}, {date}.",
         ),
+        'amue_mail_subject_status': Param(
+            default=_v('amue_mail_subject_status', '[RAPPORT] État système AMUE{alert_label} — {date}'),
+            type='string',
+            description="Sujet du rapport d'état système à la demande. Placeholders : {system}, {alert_label}, {date}.",
+        ),
 
         # --- Sujets des emails ECC ---
         'ecc_mail_subject_error': Param(

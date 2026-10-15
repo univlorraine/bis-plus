@@ -1,0 +1,66 @@
+{% extends "_layout.html.j2" %}
+{% block content %}
+<div style="background: #f3f8ff; border-left: 4px solid #2196F3;
+            padding: 20px; border-radius: 4px;">
+    <h2 style="color: #1565C0; margin-top: 0; font-size: 18px;">
+        État système AMUE
+    </h2>
+    <p style="color: #555; margin-top: 8px;">
+        Instantané de <code>splus_admin.amue_state</code> au moment du déclenchement — rien n'a été modifié.
+    </p>
+
+    <div class="info-grid">
+        <div class="info-label">DAG :</div>
+        <div class="info-value"><strong>{{ dag_id }}</strong></div>
+
+        <div class="info-label">Schéma actif :</div>
+        <div class="info-value">
+            <code style="background: #e8f5e9; color: #2e7d32; padding: 3px 8px;
+                         border-radius: 3px;">{{ active_schema }}</code>
+            — vues <code>splus.*</code> pointent ici
+        </div>
+
+        <div class="info-label">Schéma inactif :</div>
+        <div class="info-value"><code>{{ inactive_schema }}</code></div>
+
+        <div class="info-label">Dernier import réussi :</div>
+        <div class="info-value">{{ last_successful_run }}</div>
+
+        <div class="info-label">Dernier point delta (last_report_start) :</div>
+        <div class="info-value">{{ last_report_start }}</div>
+    </div>
+</div>
+
+{% if import_in_progress %}
+<div style="background: {{ '#fff3e0' if is_stale else '#e3f2fd' }};
+            border-left: 4px solid {{ '#FF9800' if is_stale else '#2196F3' }};
+            padding: 15px 20px; border-radius: 4px; margin-top: 20px;">
+    <strong style="color: {{ '#e65100' if is_stale else '#1565C0' }}; font-size: 15px;">
+        Import en cours {{ '— verrou potentiellement bloqué' if is_stale else '' }}
+    </strong>
+    <div class="info-grid" style="margin-top: 12px;">
+        <div class="info-label">Démarré le :</div>
+        <div class="info-value">{{ lock_info.import_started_at }}</div>
+
+        <div class="info-label">Correlation ID :</div>
+        <div class="info-value"><code>{{ lock_info.import_correlation_id }}</code></div>
+
+        <div class="info-label">Schéma cible :</div>
+        <div class="info-value"><code>{{ lock_info.target_schema }}</code></div>
+    </div>
+    {% if is_stale %}
+    <p style="color: #555; font-size: 13px; margin-top: 12px;">
+        Ce verrou semble bloqué depuis plus longtemps qu'un import normal.
+        Voir <code>docs/OPERATIONS.md</code> §5.6 (<code>ConcurrentImportError</code>)
+        avant de le libérer manuellement.
+    </p>
+    {% endif %}
+</div>
+{% else %}
+<div style="background: #e8f5e9; border-left: 4px solid #4CAF50;
+            padding: 15px 20px; border-radius: 4px; margin-top: 20px;
+            color: #2e7d32; font-size: 14px;">
+    Aucun import en cours.
+</div>
+{% endif %}
+{% endblock %}

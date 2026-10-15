@@ -330,6 +330,35 @@ class BaseNotificationService:
         email = Email(to=self.recipients, subject=subject, html_content=html_content)
         return self.email_service.send(email)
 
+    def notify_status_report(self, data: Dict[str, Any]) -> bool:
+        """Envoie un rapport d'état système à la demande (amue_status_report)."""
+        logger.info(f"[{self.SYSTEM_NAME}] Envoi du rapport d'état système")
+
+        lock_info = data.get('lock_info')
+        is_stale = bool(lock_info and lock_info.get('is_stale'))
+        date_str = datetime.now(tz=_TZ_PARIS).strftime('%Y-%m-%d %H:%M')
+
+        context = {
+            'title': data.get('title', f"État système {self.SYSTEM_NAME}"),
+            'subtitle': date_str,
+            'dag_id': data.get('dag_id', 'amue_status_report'),
+            'active_schema': data.get('active_schema', '?'),
+            'inactive_schema': data.get('inactive_schema', '?'),
+            'lock_info': lock_info,
+            'last_successful_run': data.get('last_successful_run'),
+            'last_report_start': data.get('last_report_start'),
+        }
+        alert_label = ' — verrou bloqué ?' if is_stale else ''
+        fallback_subject = f"[RAPPORT] État système {self.SYSTEM_NAME}{alert_label} — {date_str}"
+        subject = render_subject(
+            f'{self.SYSTEM_NAME.lower()}_mail_subject_status',
+            {'system': self.SYSTEM_NAME, 'alert_label': alert_label, 'date': date_str},
+            fallback_subject,
+        )
+        html_content = self.TEMPLATES_CLASS.render_status_report(context)
+        email = Email(to=self.recipients, subject=subject, html_content=html_content)
+        return self.email_service.send(email)
+
     def notify_switch_custom_views_ko(self, data: Dict[str, Any]) -> bool:
         """Alerte les destinataires sur les vues custom en échec lors du switch d'un import."""
         logger.info(f"[{self.SYSTEM_NAME}] Envoi alerte vues custom KO (switch)")

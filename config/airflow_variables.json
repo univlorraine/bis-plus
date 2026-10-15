@@ -45,6 +45,7 @@
   "amue_mail_subject_switch_views_ko": "[ALERTE] Import AMUE — {ko} vue(s) custom KO → {target_schema} — {date}",
   "amue_mail_subject_setup_error": "[ALERTE] Setup AMUE — {tables_blocked} bloquée(s), {tables_error} erreur(s) — {date}",
   "amue_mail_subject_discovery": "[RAPPORT] Découverte de tables AMUE — {added_count} enregistrée(s){suffix} — {date}",
+  "amue_mail_subject_status": "[RAPPORT] État système AMUE{alert_label} — {date}",
   "ecc_mail_subject_error": "[ERREUR ECC] Import ECC - {dag_id} - {date}",
   "ecc_mail_subject_success": "[RAPPORT ECC] {dag_id} - {date}",
   "TYPE_MAPPING_SQLITE_TO_POSTGRES": {

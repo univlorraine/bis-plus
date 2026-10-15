@@ -33,6 +33,7 @@ question concrète du type "je veux faire X".
   - [3.18 Consulter l'historique des imports](#318-consulter-lhistorique-des-imports)
   - [3.19 Gérer les utilisateurs Airflow](#319-gérer-les-utilisateurs-airflow)
   - [3.20 Purger des tables avant l'import](#320-purger-des-tables-avant-limport)
+  - [3.21 Consulter l'état système sans requête SQL](#321-consulter-létat-système-sans-requête-sql)
 - [4. Comprendre les logs](#4-comprendre-les-logs)
 - [5. Gérer les erreurs](#5-gérer-les-erreurs)
 - [6. Superviser l'état du système](#6-superviser-létat-du-système)
@@ -89,6 +90,7 @@ Quand intervenir ?
 | `amue_status_monitor`      | Fenêtre de surveillance de l'API AMUE          | Rarement — surveillance avancée                            |
 | `amue_table_discovery`     | Découvre les tables API non encore enregistrées | Rarement — lors d'une montée de version AMUE              |
 | `amue_settings`            | Formulaire de configuration des variables Airflow | Rarement — alternative UI à `./manage.sh var-set`       |
+| `amue_status_report`       | Rapport par email de l'état système (lecture seule) | À tout moment — pour éviter une requête SQL manuelle   |
 | `ecc_multi_table_import`   | Import depuis Oracle ECC                       | Tous les jours si ECC est activé                           |
 | `ecc_correction_import`    | Ré-import ECC pour des tables spécifiques      | Correction ciblée ECC sans attendre l'heure planifiée      |
 
@@ -738,6 +740,22 @@ la ligne :
 Si elle n'apparaît pas pour une table attendue, vérifier que :
 - Son nom figure bien dans la variable (casse ignorée, mais orthographe exacte).
 - Elle est bien activée dans `splus_admin.amue_tables` (`enabled = true`).
+
+### 3.21 Consulter l'état système sans requête SQL
+
+**Quand** : vous voulez savoir quel schéma est actif, si un import est en
+cours, ou quand a eu lieu le dernier import réussi — sans ouvrir
+`./manage.sh db-shell`.
+
+```bash
+./manage.sh trigger amue_status_report
+```
+
+Déclenche un rapport par email (lecture seule, aucune donnée modifiée) :
+schéma actif/inactif, import en cours ou non (avec alerte si le verrou
+semble bloqué depuis anormalement longtemps — voir
+[5.6](#56-concurrentimporterror--verrou-bloqué)), dernier import global
+réussi, dernier point de départ delta.
 
 ---
 
