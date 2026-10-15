@@ -678,8 +678,42 @@ cmd_var_set() {
         done
     fi
 
+    # Sauvegarde l'ancienne valeur pour rollback si la nouvelle échoue la validation
+    local had_old_value=1
+    local old_value
+    old_value=$(airflow_exec variables get "$key" 2>/dev/null) || had_old_value=0
+
     log_info "Définition de la variable '$key'..."
     airflow_exec variables set "$key" "$value"
+
+    # Revalide la configuration AMUE (mêmes bornes que le formulaire amue_settings —
+    # AMUEConfig.from_airflow_variables() relit toutes les variables Airflow actuelles).
+    # Ne couvre que les champs lus par AMUEConfig ; les autres clés (ECC, REF_FI, sujets
+    # d'email, listes de DAGs à chaîner...) ne sont pas concernées et passent toujours.
+    local validation_error
+    validation_error=$($DOCKER_CMD exec -T airflow-apiserver python -c "
+import sys
+sys.path.insert(0, '/opt/airflow/plugins')
+from amue.infrastructure.config.settings import AMUEConfig
+try:
+    AMUEConfig.from_airflow_variables()
+except ValueError as e:
+    print(str(e))
+    sys.exit(1)
+" 2>&1)
+
+    if [[ $? -ne 0 ]]; then
+        log_error "Valeur rejetée par la validation AMUE : $validation_error"
+        if [[ $had_old_value -eq 1 ]]; then
+            airflow_exec variables set "$key" "$old_value" > /dev/null 2>&1
+            log_info "Valeur précédente restaurée : '$old_value'"
+        else
+            airflow_exec variables delete "$key" > /dev/null 2>&1
+            log_info "Variable '$key' supprimée (elle n'existait pas avant cette commande)"
+        fi
+        exit 1
+    fi
+
     log_success "Variable '$key' définie"
 }
 
