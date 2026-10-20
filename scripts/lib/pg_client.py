@@ -249,6 +249,14 @@ def print_tuples(cols, rows):
 # ─── Point d'entrée ───────────────────────────────────────────────────────────
 
 def main():
+    # Force UTF-8 en sortie : sur Windows, stdout utilise par défaut l'encodage de la console
+    # (cp1252 ou similaire), qui ne sait pas encoder les caractères non-ASCII utilisés par les
+    # requêtes appelantes (✓/✗ dans cmd_list_tables) — provoque un UnicodeEncodeError qui tue
+    # le script sous set -e. reconfigure() existe depuis Python 3.7.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("-c", dest="sql")
     args, remaining = parser.parse_known_args()

@@ -121,7 +121,7 @@ while IFS=$'\001' read -r key value; do
     log_info "  Valeur: $value"
 
     _log=$(mktemp)
-    if $DOCKER_CMD exec -T airflow-apiserver airflow variables set "$key" "$value" 2>&1 | tee "$_log" | grep -qE "Variable|success|created|updated|set"; then
+    if $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables set "$key" "$value" 2>&1 | tee "$_log" | grep -qE "Variable|success|created|updated|set"; then
         log_success "  Variable '$key' creee"
         VARS_SUCCESS=$((VARS_SUCCESS + 1))
     else
@@ -167,7 +167,7 @@ for conn_id in $(jq -r 'keys[]' "$CONNECTIONS_FILE"); do
     schema="${_conn_fields[5]}"
     extra="${_conn_fields[6]}"
 
-    $DOCKER_CMD exec -T airflow-apiserver airflow connections delete "$conn_id" >/dev/null 2>&1 || true
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections delete "$conn_id" >/dev/null 2>&1 || true
 
     # Tableau bash — evite les problemes d'apostrophes dans les valeurs
     add_cmd=(airflow connections add "$conn_id" --conn-type "$conn_type")
@@ -179,7 +179,7 @@ for conn_id in $(jq -r 'keys[]' "$CONNECTIONS_FILE"); do
     [ "$extra" != "{}" ] && [ "$extra" != "null" ] && add_cmd+=(--conn-extra "$extra")
 
     _log=$(mktemp)
-    if $DOCKER_CMD exec -T airflow-apiserver "${add_cmd[@]}" 2>&1 | tee "$_log" | grep -qE "Connection|success|Successfully|created"; then
+    if $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver "${add_cmd[@]}" 2>&1 | tee "$_log" | grep -qE "Connection|success|Successfully|created"; then
         log_success "  Connexion '$conn_id' creee"
         CONNS_SUCCESS=$((CONNS_SUCCESS + 1))
     else
@@ -202,11 +202,11 @@ log_info "Vérification finale..."
 
 echo ""
 log_info "=== Variables Airflow ==="
-$DOCKER_CMD exec -T airflow-apiserver airflow variables list
+$DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables list
 
 echo ""
 log_info "=== Connexions Airflow ==="
-$DOCKER_CMD exec -T airflow-apiserver airflow connections list
+$DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections list
 
 ###############################################################################
 # Résumé

@@ -57,9 +57,9 @@ log_info "Étape 2/4: Vérification configuration SMTP"
 # lit ces réglages depuis les Variables Airflow, pas depuis airflow.cfg [smtp] — on vérifie
 # donc la même source que celle réellement utilisée à l'envoi.
 log_info "Configuration SMTP actuelle (Variables Airflow):"
-$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow variables get smtp_host" || echo "  smtp_host: non configuré (défaut: mailhog)"
-$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow variables get smtp_port" || echo "  smtp_port: non configuré (défaut: 1025)"
-$DOCKER_CMD exec -T airflow-apiserver bash -c "airflow variables get smtp_mail_from" || echo "  smtp_mail_from: non configuré (défaut: airflow@amue.local)"
+$DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver bash -c "airflow variables get smtp_host" || echo "  smtp_host: non configuré (défaut: mailhog)"
+$DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver bash -c "airflow variables get smtp_port" || echo "  smtp_port: non configuré (défaut: 1025)"
+$DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver bash -c "airflow variables get smtp_mail_from" || echo "  smtp_mail_from: non configuré (défaut: airflow@amue.local)"
 
 echo ""
 
@@ -142,7 +142,7 @@ PYEOF
 # Copie et exécute dans le container
 $DOCKER_CMD exec -T airflow-apiserver bash -c "cat > /tmp/test_email.py" < "$_py_tmp"
 
-if $DOCKER_CMD exec -T airflow-apiserver python3 /tmp/test_email.py; then
+if $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver python3 /tmp/test_email.py; then
     log_success "Email de test envoyé"
 else
     log_error "Échec envoi email"

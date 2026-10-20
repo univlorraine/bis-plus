@@ -14,6 +14,23 @@ PROJECT_DIR="$(dirname "$(dirname "$SCRIPT_DIR")")"
 source "$SCRIPT_DIR/../lib/colors.sh"
 log_step() { echo -e "\n${CYAN}▶ $1${NC}\n"; }
 
+# "python3" absent du PATH sur certains hotes (constate en test reel sur Windows/Git Bash :
+# seul "python" est resolu). Meme fix que _host_python dans manage.sh/diagnose.sh.
+_host_python() {
+    if command -v python3 &> /dev/null; then
+        python3 "$@"
+    else
+        python "$@"
+    fi
+}
+
+# Ne garde que depuis la premiere ligne qui ressemble a du JSON jusqu'a la fin — necessaire en
+# plus de AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR : le bruit structlog residuel avant le JSON
+# ferait sinon echouer json.load() en silence (meme fix que manage.sh/diagnose.sh).
+_extract_json_payload_inline() {
+    sed -n '/^[[:space:]]*[][{]/,$p'
+}
+
 # Détecte docker-compose
 DOCKER_CMD="docker-compose"
 if ! command -v docker-compose &> /dev/null; then
@@ -67,7 +84,7 @@ fi
 
 # Variables
 if $DOCKER_CMD ps | grep -q "airflow-apiserver.*Up"; then
-    VAR_COUNT=$($DOCKER_CMD exec -T airflow-apiserver airflow variables list --output json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
+    VAR_COUNT=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables list --output json 2>/dev/null | _extract_json_payload_inline | _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
     if [ "$VAR_COUNT" -lt 5 ]; then
         ISSUES+=("missing_variables")
         log_warning "Variables manquantes (seulement $VAR_COUNT configurées)"
@@ -78,7 +95,7 @@ fi
 
 # Connexions
 if $DOCKER_CMD ps | grep -q "airflow-apiserver.*Up"; then
-    CONN_COUNT=$($DOCKER_CMD exec -T airflow-apiserver airflow connections list --output json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
+    CONN_COUNT=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections list --output json 2>/dev/null | _extract_json_payload_inline | _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
     if [ "$CONN_COUNT" -lt 2 ]; then
         ISSUES+=("missing_connections")
         log_warning "Connexions manquantes (seulement $CONN_COUNT configurées)"
@@ -184,13 +201,13 @@ fi
 
 log_step "Étape 4/5: Vérification des DAGs"
 
-if $DOCKER_CMD exec -T airflow-apiserver airflow dags list 2>/dev/null | grep -q "amue"; then
+if $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow dags list 2>/dev/null | grep -q "amue"; then
     log_success "DAG AMUE détecté"
 
     # Liste les DAGs AMUE
     echo ""
     log_info "DAGs AMUE disponibles:"
-    $DOCKER_CMD exec -T airflow-apiserver airflow dags list 2>/dev/null | grep amue | while read line; do
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow dags list 2>/dev/null | grep amue | while read line; do
         echo "  - $line"
     done
 else
@@ -206,8 +223,8 @@ log_step "Étape 5/5: Résumé"
 
 # Re-fetch les stats seulement si des corrections ont ete appliquees
 if [ ${#ISSUES[@]} -gt 0 ]; then
-    VAR_COUNT=$($DOCKER_CMD exec -T airflow-apiserver airflow variables list --output json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
-    CONN_COUNT=$($DOCKER_CMD exec -T airflow-apiserver airflow connections list --output json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
+    VAR_COUNT=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables list --output json 2>/dev/null | _extract_json_payload_inline | _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
+    CONN_COUNT=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections list --output json 2>/dev/null | _extract_json_payload_inline | _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
 fi
 API_STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/api/v2/version 2>/dev/null || echo "000")
 

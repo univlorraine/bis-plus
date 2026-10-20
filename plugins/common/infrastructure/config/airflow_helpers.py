@@ -121,16 +121,30 @@ class AirflowVariableManager:
 
     @staticmethod
     def get(key: str, default: Any = None) -> Any:
-        """Récupère une variable avec fallback"""
+        """Récupère une variable avec fallback.
+
+        airflow.sdk.Variable.get() ne lève PAS d'exception quand il ne peut pas resoudre la
+        variable en dehors d'un contexte d'execution de tache (ex: script manuel `python -c`,
+        comme ceux utilises par manage.sh) : il retourne silencieusement `default`, exactement
+        comme si la variable n'existait pas. Sans le sentinel ci-dessous, ce cas etait indistinguable
+        d'une vraie absence et ne declenchait jamais le fallback vers airflow.models (constate en
+        test reel : Variable.get('universite', default='X') renvoyait 'X' alors que la variable
+        existe bel et bien — airflow.models.Variable.get() la resout correctement, lui, car il
+        interroge directement la base de metadonnees sans dependre d'un contexte d'execution).
+        """
+        _missing = object()
         try:
             from airflow.sdk import Variable
-            return Variable.get(key, default=default)
+            value = Variable.get(key, default=_missing)
+            if value is not _missing:
+                return value
         except (ImportError, AttributeError, KeyError):
-            try:
-                from airflow.models import Variable
-                return Variable.get(key, default_var=default)
-            except (ImportError, AttributeError, KeyError):
-                return default
+            pass
+        try:
+            from airflow.models import Variable
+            return Variable.get(key, default_var=default)
+        except (ImportError, AttributeError, KeyError):
+            return default
 
     @staticmethod
     def get_int(key: str, default: int, min_value: Optional[int] = None, max_value: Optional[int] = None) -> int:

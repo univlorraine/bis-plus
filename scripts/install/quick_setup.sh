@@ -136,7 +136,10 @@ validate_password_strength() {
 }
 
 airflow_exec() {
-    $DOCKER_CMD exec -T airflow-apiserver airflow "$@" 2>&1 \
+    # AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR : supprime le bruit structlog (warnings de
+    # depreciation a chaque rechargement des plugins) qui polluait sinon toute commande basee
+    # sur ce wrapper - meme fix que airflow_exec dans manage.sh.
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow "$@" 2>&1 \
         | { grep -v "\[alembic\.runtime\.plugins\]" || true; }
     return ${PIPESTATUS[0]}
 }
@@ -681,7 +684,7 @@ log_success "Variables sensibles injectées dans Airflow DB (non committées)"
 # Injection directe des credentials dans Airflow (jamais sur disque)
 log_info "Injection des credentials dans les connexions Airflow..."
 
-$DOCKER_CMD exec -T airflow-apiserver airflow connections delete oauth_api 2>/dev/null || true
+$DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections delete oauth_api 2>/dev/null || true
 if ! airflow_exec connections add oauth_api \
     --conn-type http \
     --conn-host "$AMUE_API_HOST" \
@@ -691,7 +694,7 @@ if ! airflow_exec connections add oauth_api \
     log_error "Échec création connexion oauth_api"
 fi
 
-$DOCKER_CMD exec -T airflow-apiserver airflow connections delete postgres_data 2>/dev/null || true
+$DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections delete postgres_data 2>/dev/null || true
 if ! airflow_exec connections add postgres_data \
     --conn-type postgres \
     --conn-host "$PG_HOST" \
@@ -704,7 +707,7 @@ if ! airflow_exec connections add postgres_data \
 fi
 
 if [[ -n "$ORACLE_HOST" ]]; then
-    $DOCKER_CMD exec -T airflow-apiserver airflow connections delete ecc_data 2>/dev/null || true
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections delete ecc_data 2>/dev/null || true
     if ! airflow_exec connections add ecc_data \
         --conn-type odbc \
         --conn-host "$ORACLE_HOST" \
@@ -972,7 +975,7 @@ while true; do
 
     log_info "Création de l'utilisateur $USER_NAME ($USER_ROLE)..."
 
-    $DOCKER_CMD exec -T airflow-apiserver airflow users create \
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow users create \
         --username "$USER_NAME" \
         --email "$USER_EMAIL" \
         --firstname "$USER_FIRSTNAME" \

@@ -17,6 +17,26 @@ log_success() { echo -e "${GREEN}[✓]${NC} $1"; }
 log_warning() { echo -e "${YELLOW}[⚠]${NC} $1"; }
 log_error()   { echo -e "${RED}[✗]${NC} $1"; }
 
+# "python3" absent du PATH sur certains hotes (constate en test reel sur Windows/Git Bash :
+# seul "python" - ici celui du venv du projet - est resolu). Meme fix que _host_python dans
+# manage.sh.
+_host_python() {
+    if command -v python3 &> /dev/null; then
+        python3 "$@"
+    else
+        python "$@"
+    fi
+}
+
+# Ne garde que depuis la premiere ligne qui ressemble a du JSON (objet/tableau) jusqu'a la fin —
+# meme fonction que _extract_json_payload dans manage.sh. Necessaire ici aussi : sans
+# AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR (ajoute ci-dessous) le bruit structlog precede le JSON et
+# fait echouer json.load() en silence (defaut sur "0", constate en test reel pour VAR_COUNT/
+# CONN_COUNT qui affichaient toujours 0 malgre 55 variables et 6 connexions reellement configurees).
+_extract_json_payload() {
+    sed -n '/^[[:space:]]*[][{]/,$p'
+}
+
 # Détecte docker-compose
 DOCKER_CMD="docker-compose"
 if ! command -v docker-compose &> /dev/null; then
@@ -53,16 +73,19 @@ log_section "1.1. Vérification des Services Critiques"
 check_service() {
     local service=$1
     local status
-    status=$($DOCKER_CMD ps --filter "name=$service" --format "{{.Status}}" 2>/dev/null | head -1)
+    # "ps --filter name=X" n'est pas supporte par docker-compose ("unknown filter name" - seul
+    # "status=" l'est ; --filter name= n'existe que pour `docker ps`, pas `docker compose ps`,
+    # constate en test reel) : $status etait TOUJOURS vide, donc ce check echouait pour TOUS les
+    # services. Remplace par la forme positionnelle "ps <service>", qui elle fonctionne.
+    # Pas de "return 1" sur echec : tous les appels sont des instructions nues (pas de if/while),
+    # donc un retour non nul tuerait le script au premier VRAI service down sous set -e.
+    status=$($DOCKER_CMD ps "$service" --format "{{.Status}}" 2>/dev/null | head -1)
     if [[ -z "$status" ]]; then
         log_error "$service n'existe pas"
-        return 1
     elif echo "$status" | grep -q "^Up"; then
         log_success "$service est en cours d'exécution"
-        return 0
     else
         log_error "$service n'est pas en état 'Up'"
-        return 1
     fi
 }
 
@@ -175,8 +198,8 @@ $DOCKER_CMD ps | grep -q "airflow-apiserver" && _apiserver_up=true
 log_section "5. Variables Airflow"
 
 if $_apiserver_up; then
-    _vars_json=$($DOCKER_CMD exec -T airflow-apiserver airflow variables list --output json 2>/dev/null || echo "[]")
-    VAR_COUNT=$(printf '%s' "$_vars_json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
+    _vars_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables list --output json 2>/dev/null | _extract_json_payload || echo "[]")
+    VAR_COUNT=$(printf '%s' "$_vars_json" | _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
     log_info "Nombre de variables configurées: $VAR_COUNT"
 
     # Vérifie les variables critiques
@@ -206,8 +229,8 @@ fi
 log_section "6. Connexions Airflow"
 
 if $_apiserver_up; then
-    _conns_json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections list --output json 2>/dev/null || echo "[]")
-    CONN_COUNT=$(printf '%s' "$_conns_json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
+    _conns_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections list --output json 2>/dev/null | _extract_json_payload || echo "[]")
+    CONN_COUNT=$(printf '%s' "$_conns_json" | _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,(list,dict)) else 0)" 2>/dev/null || echo "0")
     log_info "Nombre de connexions configurées: $CONN_COUNT"
 
     # Vérifie les connexions critiques
@@ -219,7 +242,7 @@ if $_apiserver_up; then
 
             # Test la connexion si possible
             echo -n "  Test de connexion... "
-            if $DOCKER_CMD exec -T airflow-apiserver airflow connections test "$conn" 2>&1 | grep -q "success\|Connection successfully tested"; then
+            if $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections test "$conn" 2>&1 | grep -q "success\|Connection successfully tested"; then
                 echo -e "${GREEN}✓ OK${NC}"
             else
                 echo -e "${YELLOW}⚠ Échec du test${NC}"
@@ -247,20 +270,20 @@ log_section "7. DAGs Airflow"
 if $_apiserver_up; then
     # Liste les DAGs (mis en cache pour réutilisation en section 9)
     log_info "DAGs détectés:"
-    _dags_output=$($DOCKER_CMD exec -T airflow-apiserver airflow dags list 2>/dev/null || echo "")
+    _dags_output=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow dags list 2>/dev/null || echo "")
     echo "$_dags_output" || log_error "Impossible de lister les DAGs"
 
     echo ""
 
     # Vérifie les erreurs de parsing
     log_info "Erreurs de parsing des DAGs:"
-    PARSE_ERRORS=$($DOCKER_CMD exec -T airflow-apiserver airflow dags list-import-errors --output json 2>/dev/null | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,list) else 0)" 2>/dev/null || echo "0")
+    PARSE_ERRORS=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow dags list-import-errors --output json 2>/dev/null | _extract_json_payload | _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,list) else 0)" 2>/dev/null || echo "0")
 
     if [ "$PARSE_ERRORS" -eq 0 ]; then
         log_success "Aucune erreur de parsing"
     else
         log_error "$PARSE_ERRORS erreur(s) de parsing détectée(s)"
-        $DOCKER_CMD exec -T airflow-apiserver airflow dags list-import-errors 2>/dev/null
+        $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow dags list-import-errors 2>/dev/null
     fi
 
     # Vérifie le DAG principal

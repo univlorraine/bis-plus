@@ -7,6 +7,16 @@
 
 set -e
 set -o pipefail
+# Sans errtrace, le trap ERR ci-dessous ne se déclenche jamais pour un échec survenant
+# à l'intérieur d'une fonction (cmd_*) — ce qui est le cas de la quasi-totalité du script.
+set -o errtrace
+
+# Sur Windows/Git Bash (MSYS), un argument qui ressemble a un chemin POSIX absolu (ex:
+# "/opt/airflow/dags/") est automatiquement traduit en chemin Windows avant d'etre passe au
+# process lance — correct pour un .exe natif, mais casse tout chemin destine a l'INTERIEUR d'un
+# conteneur (constate en test reel : "ruff check /opt/airflow/dags/" recevait
+# "C:/Program Files/Git/opt/airflow/dags"). Sans effet sur Linux/Mac (export inoffensif).
+export MSYS_NO_PATHCONV=1
 
 # Couleurs
 RED='\033[0;31m'
@@ -21,7 +31,18 @@ log_success() { echo -e "${GREEN}[SUCCESS]${NC} $1"; }
 log_warning() { echo -e "${YELLOW}[WARNING]${NC} $1"; }
 log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
-trap 'log_error "Erreur à la ligne $LINENO — commande : $BASH_COMMAND"' ERR
+# "return N" est exclu : c'est un retour volontaire deja precede de son propre log_error/
+# log_warning dans tout ce fichier (ex: "Usage: ...", "connexion introuvable") — sans ce garde-fou,
+# chaque retour gere produit en plus un "Erreur a la ligne X" generique et redondant, qui ressemble
+# a tort a une seconde erreur distincte (constate en test reel apres l'ajout d'errtrace ci-dessous :
+# necessaire pour capter les vraies erreurs, mais qui fait aussi declencher ce trap sur "return").
+# "exit N" ne declenche jamais ERR (comportement bash natif), donc pas besoin de l'exclure aussi.
+trap '
+    case "$BASH_COMMAND" in
+        return\ *) ;;
+        *) log_error "Erreur à la ligne $LINENO — commande : $BASH_COMMAND" ;;
+    esac
+' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -42,12 +63,58 @@ fi
 # Fonctions
 ###############################################################################
 
-# Wrapper : exécute une commande airflow dans le container en filtrant les logs
-# de démarrage alembic (ils précèdent la config logging d'Airflow)
+# Wrapper : exécute une commande airflow dans le container. AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR
+# supprime le bruit structlog (warnings de dépréciation à chaque rechargement des plugins, etc.)
+# qui polluait systématiquement la sortie de toute commande basée sur ce wrapper (dags, variables,
+# connections, users, trigger...) — constaté en test réel. Le grep en plus filtre les logs de
+# démarrage alembic, qui précèdent la prise en compte de cette variable par Airflow.
 airflow_exec() {
-    $DOCKER_CMD exec -T airflow-apiserver airflow "$@" 2>&1 \
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow "$@" 2>&1 \
         | { grep -v "\[alembic\.runtime\.plugins\]" || true; }
     return ${PIPESTATUS[0]}
+}
+
+# Filtre les lignes de log structlog d'Airflow 3.x (ex: "2026-10-19T12:34:56.789Z [info   ] ...")
+# d'une sortie CLI destinée à être parsée (valeur de variable, JSON). Contrairement à `tail -n 1`,
+# ne suppose pas que la vraie sortie fait une seule ligne : tout ce qui ne ressemble pas à une
+# ligne de log est conservé tel quel, donc une valeur multi-lignes n'est pas tronquée.
+# Usage : cmd | _strip_airflow_log_noise
+_strip_airflow_log_noise() {
+    grep -vE '^\S+Z \[(info|warning) *\]' || true
+}
+
+# Pour les sorties censées être du JSON pur (--output json, export) : ne garde que depuis la
+# première ligne qui ressemble au début d'un objet/tableau JSON jusqu'à la fin. Plus robuste que
+# _strip_airflow_log_noise seul — constaté en test réel sur `airflow dags list --output json`,
+# qui peut préfixer le JSON d'un message d'erreur applicatif ("Error: Failed to load all
+# files...") qui ne ressemble PAS à une ligne de log structlog et donc n'est filtré par aucun motif.
+# Usage : cmd --output json | _extract_json_payload
+_extract_json_payload() {
+    sed -n '/^[[:space:]]*[][{]/,$p'
+}
+
+# Exécute du Python sur l'HÔTE (pas dans le conteneur) — utilisé pour parser du JSON/texte déjà
+# récupéré via docker exec, et par _pg_exec (scripts/lib/pg_client.py). "python3" n'est pas
+# toujours sur le PATH (constaté en test réel sur Windows/Git Bash : seul "python" — ici celui du
+# venv du projet — est résolu ; "python3" n'existe pas même si `where` le trouve via un autre
+# PATH). Détecté une seule fois puis mis en cache dans _HOST_PYTHON_BIN.
+_host_python() {
+    if [[ -z "${_HOST_PYTHON_BIN:-}" ]]; then
+        if command -v python3 &> /dev/null; then
+            _HOST_PYTHON_BIN="python3"
+        elif command -v python &> /dev/null; then
+            _HOST_PYTHON_BIN="python"
+        else
+            log_error "Aucun interpréteur Python (python3/python) trouvé sur l'hôte — requis pour cette commande"
+            exit 1
+        fi
+    fi
+    # tr -d '\r' : sur Windows, python.exe traduit \n en \r\n en sortie meme redirigee dans un
+    # pipe. Capture par $(...) ne retire que les \n finaux, pas les \r internes — un \r residuel
+    # survit alors dans chaque "mot" quand le resultat multi-lignes est ensuite word-splitte cote
+    # bash (ex: for x in $(_host_python ...)), cassant silencieusement les comparaisons de chaine.
+    # Le statut de sortie reste correct grace a `set -o pipefail` (actif globalement dans ce script).
+    "$_HOST_PYTHON_BIN" "$@" | tr -d '\r'
 }
 
 show_banner() {
@@ -217,7 +284,12 @@ _build_image_if_missing() {
 cmd_start() {
     log_info "Démarrage des services..."
     _build_image_if_missing
-    $DOCKER_CMD up -d
+    # Echec explicitement verifie et return 1 : appelee en condition de if dans cmd_update,
+    # qui ne doit pas croire a un succes a cause des commandes d'affichage qui suivent.
+    if ! $DOCKER_CMD up -d; then
+        log_error "Échec du démarrage des services"
+        return 1
+    fi
 
     # S'assurer que MailHog est démarré
     chmod +x scripts/install/ensure_mailhog.sh
@@ -235,7 +307,12 @@ cmd_start() {
 
 cmd_stop() {
     log_info "Arrêt des services..."
-    $DOCKER_CMD stop
+    # Echec explicitement verifie et return 1 : appelee en condition de if dans cmd_update,
+    # qui ne doit pas croire a un succes a cause du log_success final.
+    if ! $DOCKER_CMD stop; then
+        log_error "Échec de l'arrêt des services"
+        return 1
+    fi
     log_success "Services arrêtés"
 }
 
@@ -313,7 +390,9 @@ cmd_setup_bluegreen() {
 
     # Crée les schémas Blue/Green
     log_info "Création des schémas splus_blue et splus_green..."
-    $DOCKER_CMD exec -T postgres-data psql -U "$PG_USER" -d "$PG_DB" << EOSQL
+    # La commande est la condition du if (pas une ligne separee suivie d'un test de $?) :
+    # sous `set -e`, un psql en erreur sur une ligne separee tuerait le script avant le `then`.
+    if ! $DOCKER_CMD exec -T postgres-data psql -U "$PG_USER" -d "$PG_DB" << EOSQL
 -- Création des schémas Blue/Green
 CREATE SCHEMA IF NOT EXISTS splus;
 CREATE SCHEMA IF NOT EXISTS splus_blue;
@@ -347,8 +426,7 @@ ALTER ROLE $PG_USER SET search_path TO splus, splus_blue, splus_green, public;
 
 SELECT 'Blue/Green schemas created successfully' AS status;
 EOSQL
-
-    if [[ $? -ne 0 ]]; then
+    then
         log_error "Erreur lors de la création des schémas Blue/Green"
         return 1
     fi
@@ -361,7 +439,7 @@ EOSQL
     # Crée le schéma admin (état centralisé) — idempotent, au cas où init_db.sql
     # n'aurait pas tourné (volume existant depuis un run précédent)
     log_info "Création du schéma splus_admin (si absent)..."
-    $DOCKER_CMD exec -T postgres-data psql -U "$PG_USER" -d "$PG_DB" << EOSQL
+    if ! $DOCKER_CMD exec -T postgres-data psql -U "$PG_USER" -d "$PG_DB" << EOSQL
 CREATE SCHEMA IF NOT EXISTS splus_admin;
 
 CREATE TABLE IF NOT EXISTS splus_admin.amue_state (
@@ -407,8 +485,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA splus_admin
 
 SELECT 'splus_admin schema ready' AS status;
 EOSQL
-
-    if [[ $? -ne 0 ]]; then
+    then
         log_error "Erreur lors de la création du schéma splus_admin"
         return 1
     fi
@@ -642,9 +719,10 @@ cmd_var_get() {
 
     log_info "Variable '$key':"
     local value
-    value=$($DOCKER_CMD exec -T airflow-apiserver airflow variables get "$key" 2>/dev/null)
-
-    if [[ $? -eq 0 ]]; then
+    # L'affectation est DANS la condition du if (et non sur une ligne separee suivie d'un test
+    # de $?) : sous `set -e`, un echec sur une ligne separee tuerait le script avant d'atteindre
+    # le `else` ci-dessous, qui ne s'executerait jamais.
+    if value=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables get "$key" 2>/dev/null | _strip_airflow_log_noise); then
         # Affiche formaté si c'est du JSON
         if command -v jq &> /dev/null && echo "$value" | jq . &> /dev/null; then
             echo "$value" | jq .
@@ -678,10 +756,14 @@ cmd_var_set() {
         done
     fi
 
-    # Sauvegarde l'ancienne valeur pour rollback si la nouvelle échoue la validation
+    # Sauvegarde l'ancienne valeur pour rollback si la nouvelle échoue la validation.
+    # IMPORTANT : ne pas utiliser airflow_exec ici — son filtre (alembic uniquement) laisse
+    # passer le bruit structlog info/warning, qui serait alors capturé comme faisant partie
+    # de la valeur et réécrit tel quel lors d'un rollback (constaté en test réel : une valeur
+    # corrompue par ~20 lignes de log a été "restaurée" comme valeur de la variable).
     local had_old_value=1
     local old_value
-    old_value=$(airflow_exec variables get "$key" 2>/dev/null) || had_old_value=0
+    old_value=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables get "$key" 2>/dev/null | _strip_airflow_log_noise) || had_old_value=0
 
     log_info "Définition de la variable '$key'..."
     airflow_exec variables set "$key" "$value"
@@ -691,7 +773,9 @@ cmd_var_set() {
     # Ne couvre que les champs lus par AMUEConfig ; les autres clés (ECC, REF_FI, sujets
     # d'email, listes de DAGs à chaîner...) ne sont pas concernées et passent toujours.
     local validation_error
-    validation_error=$($DOCKER_CMD exec -T airflow-apiserver python -c "
+    # L'affectation est DANS la condition du if : sinon, sous `set -e`, un echec de validation
+    # tuerait le script avant le rollback ci-dessous, laissant la valeur invalide en place.
+    if ! validation_error=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver python -c "
 import sys
 sys.path.insert(0, '/opt/airflow/plugins')
 from amue.infrastructure.config.settings import AMUEConfig
@@ -700,9 +784,7 @@ try:
 except ValueError as e:
     print(str(e))
     sys.exit(1)
-" 2>&1)
-
-    if [[ $? -ne 0 ]]; then
+" 2>&1); then
         log_error "Valeur rejetée par la validation AMUE : $validation_error"
         if [[ $had_old_value -eq 1 ]]; then
             airflow_exec variables set "$key" "$old_value" > /dev/null 2>&1
@@ -750,20 +832,31 @@ cmd_var_export() {
 
     log_info "Export des variables Airflow..."
 
-    # Export toutes les variables au format JSON
-    $DOCKER_CMD exec -T airflow-apiserver airflow variables export - > "$output_file"
+    # Export toutes les variables au format JSON. 2>/dev/null : "airflow variables export" imprime
+    # sa propre confirmation ("N variables successfully exported.") sur stderr, redondante avec le
+    # log_success juste en dessous (constate en test reel).
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables export - 2>/dev/null \
+        | _extract_json_payload > "$output_file"
 
-    if [[ -s "$output_file" ]]; then
-        # Formate le JSON si jq est disponible
+    # Si jq est disponible, on l'utilise aussi pour VALIDER le JSON (pas seulement le formater) :
+    # un fichier non vide mais corrompu par du bruit de log ne doit pas être annoncé comme un succès.
+    if [[ -s "$output_file" ]] && { ! command -v jq &> /dev/null || jq empty "$output_file" 2>/dev/null; }; then
         if command -v jq &> /dev/null; then
             local temp_file
             temp_file=$(mktemp)
             jq '.' "$output_file" > "$temp_file" && mv "$temp_file" "$output_file"
         fi
         log_success "Variables exportées vers: $output_file"
-        log_info "Nombre de variables: $(jq 'length' "$output_file" 2>/dev/null || echo "N/A")"
+        # _host_python plutot que jq : jq peut etre absent de l'hote (constate en test reel).
+        log_info "Nombre de variables: $(_host_python -c "
+import json, sys
+try:
+    print(len(json.load(open(sys.argv[1], encoding='utf-8'))))
+except Exception:
+    print('N/A')
+" "$output_file" 2>/dev/null || echo "N/A")"
     else
-        log_error "Échec de l'export"
+        log_error "Échec de l'export (sortie vide ou JSON invalide)"
         rm -f "$output_file"
         exit 1
     fi
@@ -806,47 +899,39 @@ cmd_conn_test() {
         log_info "Test de toutes les connexions configurées..."
         echo ""
 
-        # Test oauth_api (HTTP)
+        # Test oauth_api (HTTP). _get_airflow_conn (et non BaseHook.get_connection() dans le
+        # conteneur) : BaseHook/PostgresHook dependent de la resolution SDK d'Airflow 3.x, qui
+        # echoue hors contexte d'execution de tache ("The conn_id `oauth_api` isn't defined",
+        # constate en test reel alors que la connexion existe) — et l'except qui se contentait
+        # d'un print laissait le script Python sortir en code 0 malgre l'echec, donc ce bloc
+        # rapportait toujours "accessible" meme en cas d'erreur reelle.
         log_info "=== Test oauth_api (API AMUE) ==="
-        if $DOCKER_CMD exec -T airflow-apiserver python -c "
-from airflow.sdk import Connection
-from airflow.hooks.base import BaseHook
-try:
-    conn = BaseHook.get_connection('oauth_api')
-    print(f'  Host: {conn.host}')
-    print(f'  Port: {conn.port or \"default\"}')
-    print(f'  Schema: {conn.schema or \"N/A\"}')
-    print('  Status: Configuration OK')
-except Exception as e:
-    print(f'  Erreur: {e}')
-" 2>/dev/null; then
+        local _oauth_host _oauth_port _oauth_schema
+        _oauth_host=$(_get_airflow_conn oauth_api host)
+        if [[ -n "$_oauth_host" ]]; then
+            _oauth_port=$(_get_airflow_conn oauth_api port)
+            _oauth_schema=$(_get_airflow_conn oauth_api schema)
+            echo "  Host: $_oauth_host"
+            echo "  Port: ${_oauth_port:-default}"
+            echo "  Schema: ${_oauth_schema:-N/A}"
+            echo "  Status: Configuration OK"
             log_success "oauth_api: accessible"
         else
-            log_error "oauth_api: erreur"
+            log_error "oauth_api: erreur (connexion introuvable ou host vide)"
         fi
 
         echo ""
 
-        # Test postgres_data (PostgreSQL)
+        # Test postgres_data (PostgreSQL) : vraie connexion via _pg_exec (cote hote, deja
+        # fiable) plutot que PostgresHook dans le conteneur (meme bug que BaseHook ci-dessus).
         log_info "=== Test postgres_data (PostgreSQL) ==="
-        if $DOCKER_CMD exec -T airflow-apiserver python -c "
-from airflow.providers.postgres.hooks.postgres import PostgresHook
-try:
-    hook = PostgresHook(postgres_conn_id='postgres_data')
-    conn = hook.get_conn()
-    cursor = conn.cursor()
-    cursor.execute('SELECT version();')
-    version = cursor.fetchone()[0]
-    print(f'  Version: {version[:50]}...')
-    cursor.close()
-    conn.close()
-    print('  Status: Connexion réussie')
-except Exception as e:
-    print(f'  Erreur: {e}')
-" 2>/dev/null; then
+        local _pg_version
+        if _load_pg_creds > /dev/null 2>&1 && _pg_version=$(_pg_exec -At -c "SELECT version();" 2>&1) && [[ -n "$_pg_version" ]]; then
+            echo "  Version: ${_pg_version:0:50}..."
+            echo "  Status: Connexion réussie"
             log_success "postgres_data: connecté"
         else
-            log_error "postgres_data: erreur de connexion"
+            log_error "postgres_data: erreur de connexion (${_pg_version:-introuvable})"
         fi
 
         return
@@ -856,14 +941,15 @@ except Exception as e:
     log_info "Test de la connexion '$conn_id'..."
 
     local conn_json
-    conn_json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections get "$conn_id" --output json 2>/dev/null | tail -n 1)
-    if [[ $? -ne 0 ]] || [[ -z "$conn_json" ]]; then
+    # L'affectation est DANS la condition du if, sinon un echec sur une ligne separee
+    # tuerait le script sous `set -e` avant d'atteindre ce controle.
+    if ! conn_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections get "$conn_id" --output json 2>/dev/null | _extract_json_payload) || [[ -z "$conn_json" ]]; then
         log_error "Connexion '$conn_id' introuvable ou erreur Airflow"
         return 1
     fi
     # $conn_id passé via argument Airflow CLI (pas interpolé dans du code Python)
     # conn_json lu depuis stdin uniquement — pas d'injection possible
-    echo "$conn_json" | python3 -c "
+    echo "$conn_json" | _host_python -c "
 import json, sys
 data = json.load(sys.stdin)
 r = data[0] if isinstance(data, list) else data
@@ -887,33 +973,45 @@ cmd_conn_export() {
 
     # Export via CLI (compatible Airflow 3.x), masquage password/extra via jq
     local _raw
-    _raw=$($DOCKER_CMD exec -T airflow-apiserver \
-        airflow connections export - --file-format json 2>/dev/null)
+    _raw=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver \
+        airflow connections export - --file-format json 2>/dev/null | _extract_json_payload)
 
     if [[ -z "$_raw" ]]; then
         log_error "Échec de l'export — airflow connections export a retourné vide"
         exit 1
     fi
 
-    # Le format peut être une liste [] ou un objet {} selon la version d'Airflow
-    echo "$_raw" | jq '
-        if type == "array" then
-            [ .[] | .password = (if .password then "***MASKED***" else null end)
-                  | .extra    = (if .extra    then "***MASKED***" else null end) ]
-        else
-            with_entries(
-                .value.password = (if .value.password then "***MASKED***" else null end) |
-                .value.extra    = (if .value.extra    then "***MASKED***" else null end)
-            )
-        end' > "$output_file" 2>/dev/null
+    # Le format peut être une liste [] ou un objet {} selon la version d'Airflow.
+    # _host_python plutot que jq : jq peut etre absent de l'hote (constate en test reel) — le
+    # masquage des secrets ne doit pas en dependre.
+    echo "$_raw" | _host_python -c "
+import json, sys
+
+def mask(entry):
+    entry['password'] = '***MASKED***' if entry.get('password') else None
+    entry['extra'] = '***MASKED***' if entry.get('extra') else None
+    return entry
+
+data = json.load(sys.stdin)
+if isinstance(data, list):
+    data = [mask(e) for e in data]
+else:
+    for v in data.values():
+        mask(v)
+json.dump(data, sys.stdout, indent=2)
+" > "$output_file" 2>/dev/null
 
     if [[ -s "$output_file" ]]; then
         log_success "Connexions exportées vers: $output_file"
         log_warning "Note: Les mots de passe et extras sont masqués"
         echo ""
         log_info "Connexions exportées:"
-        jq -r 'if type == "array" then .[].conn_id else keys[] end' \
-            "$output_file" 2>/dev/null | while read -r conn; do
+        _host_python -c "
+import json, sys
+data = json.load(open(sys.argv[1], encoding='utf-8'))
+ids = [e.get('conn_id') for e in data] if isinstance(data, list) else list(data.keys())
+print('\n'.join(ids))
+" "$output_file" 2>/dev/null | while read -r conn; do
             echo "  - $conn"
         done
     else
@@ -938,12 +1036,16 @@ cmd_conn_update() {
     echo ""
 
     # Récupère les infos actuelles
+    # $conn_id passé en sys.argv[1] (et non interpolé dans le code Python) : une apostrophe ou
+    # tout autre caractère spécial dans $conn_id casserait la chaîne et permettrait d'injecter
+    # du code Python arbitraire exécuté dans le conteneur — même pattern que _get_airflow_conn.
     local current_info
-    current_info=$($DOCKER_CMD exec -T airflow-apiserver python -c "
+    current_info=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver python -c "
+import sys
 from airflow.hooks.base import BaseHook
-conn = BaseHook.get_connection('$conn_id')
+conn = BaseHook.get_connection(sys.argv[1])
 print(f'{conn.conn_type}|{conn.host or \"\"}|{conn.port or \"\"}|{conn.schema or \"\"}|{conn.login or \"\"}')
-" 2>/dev/null)
+" "$conn_id" 2>/dev/null)
 
     if [[ -z "$current_info" ]]; then
         log_error "Connexion '$conn_id' non trouvée"
@@ -991,7 +1093,7 @@ print(f'{conn.conn_type}|{conn.host or \"\"}|{conn.port or \"\"}|{conn.schema or
     [[ -n "$NEW_LOGIN"    ]] && add_cmd+=(--conn-login    "$NEW_LOGIN")
     [[ -n "$NEW_PASSWORD" ]] && add_cmd+=(--conn-password "$NEW_PASSWORD")
 
-    $DOCKER_CMD exec -T airflow-apiserver "${add_cmd[@]}"
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver "${add_cmd[@]}"
 
     log_success "Connexion '$conn_id' mise à jour"
 }
@@ -1022,7 +1124,10 @@ cmd_config_validate() {
 
         for var in "${required_vars[@]}"; do
             local val
-            val=$(grep "^${var}=" .env 2>/dev/null | cut -d'=' -f2-)
+            # || true : grep sort en erreur (1) quand la variable est absente de .env — le cas
+            # normal que ce bloc est censé détecter. Sous pipefail+set -e, sans ce garde-fou,
+            # ce cas précis tuerait tout le script au lieu d'afficher "manquant".
+            val=$(grep "^${var}=" .env 2>/dev/null | cut -d'=' -f2- || true)
             if [[ -z "$val" ]]; then
                 echo "  ✗ $var (manquant ou vide)"
                 ((errors+=1))
@@ -1037,7 +1142,7 @@ cmd_config_validate() {
         local cas_missing=0
         for var in "${cas_vars[@]}"; do
             local val
-            val=$(grep "^${var}=" .env 2>/dev/null | cut -d'=' -f2-)
+            val=$(grep "^${var}=" .env 2>/dev/null | cut -d'=' -f2- || true)
             if [[ -z "$val" ]] || echo "$val" | grep -qE '<À_COMPLÉTER>|REMPLACER_PAR'; then
                 echo "  ⚠ $var (non configuré — fallback AUTH_DB actif)"
                 ((cas_missing+=1))
@@ -1056,7 +1161,7 @@ cmd_config_validate() {
             for i in "${!cas_optional_vars[@]}"; do
                 local ovar="${cas_optional_vars[$i]}"
                 local oval
-                oval=$(grep "^${ovar}=" .env 2>/dev/null | cut -d'=' -f2-)
+                oval=$(grep "^${ovar}=" .env 2>/dev/null | cut -d'=' -f2- || true)
                 local display="${oval:-${cas_optional_defaults[$i]}}"
                 echo "    ${ovar} = ${display}"
             done
@@ -1073,6 +1178,10 @@ cmd_config_validate() {
     if [[ -f ".env" ]] && [[ -f ".env.example" ]]; then
         local missing=0
         while IFS= read -r line; do
+            # .env.example est en CRLF (contrairement a .env) : sans ce strip, le \r residuel
+            # fait echouer TOUTE comparaison (var_name="X\r" ne matche jamais "^X=" dans .env)
+            # et s'affiche comme une ligne vide (le \r ramene le curseur en debut de ligne).
+            line="${line%$'\r'}"
             [[ "$line" =~ ^#.*$ ]] && continue
             [[ -z "$line" ]] && continue
             local var_name
@@ -1110,13 +1219,26 @@ cmd_config_validate() {
         "smtp_mail_from"
     )
 
-    # Fetch une seule fois pour eviter N docker exec separes
+    # Fetch une seule fois pour eviter N docker exec separes. "variables export" et non "list" :
+    # "variables list --output json" ne renvoie QUE les cles, jamais les valeurs (constate en
+    # test reel sur Airflow 3.x) — rendait cette section non-fonctionnelle (tout "non definie").
     local _vars_json
-    _vars_json=$($DOCKER_CMD exec -T airflow-apiserver airflow variables list --output json 2>/dev/null || echo "[]")
+    _vars_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables export - 2>/dev/null | _extract_json_payload || echo "{}")
 
     for var in "${airflow_vars[@]}"; do
         local _val
-        _val=$(printf '%s' "$_vars_json" | jq -r --arg v "$var" '.[] | select(.key == $v) | .val // ""' 2>/dev/null)
+        # _host_python plutot que jq : jq peut etre absent de l'hote (constate en test reel).
+        _val=$(printf '%s' "$_vars_json" | _host_python -c "
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = {}
+if isinstance(data, list):
+    data = {item.get('key'): item.get('val', '') for item in data}
+val = data.get(sys.argv[1], '')
+print(val if isinstance(val, str) else json.dumps(val))
+" "$var" 2>/dev/null)
         if [[ -z "$_val" ]]; then
             echo "  ✗ $var (non définie)"
             ((errors+=1))
@@ -1134,14 +1256,20 @@ cmd_config_validate() {
     log_info "=== Connexions Airflow ==="
     # Fetch une seule fois pour eviter 2 docker exec separes
     local _conns_json
-    _conns_json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections list --output json 2>/dev/null || echo "[]")
+    _conns_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections list --output json 2>/dev/null | _extract_json_payload || echo "[]")
 
     # Liste des connexions attendues lue depuis config/airflow_connections.json (source unique) —
     # pas de liste codée en dur ici : une nouvelle connexion ajoutée à ce fichier est vérifiée
     # automatiquement, sans modification de manage.sh.
     local _known_conns
     if [[ -f "config/airflow_connections.json" ]]; then
-        _known_conns=$(jq -r 'keys[]' config/airflow_connections.json 2>/dev/null)
+        _known_conns=$(_host_python -c "
+import json, sys
+try:
+    print('\n'.join(json.load(open(sys.argv[1], encoding='utf-8')).keys()))
+except Exception:
+    pass
+" config/airflow_connections.json 2>/dev/null)
     fi
     if [[ -z "$_known_conns" ]]; then
         log_warning "config/airflow_connections.json introuvable ou vide — vérification des connexions ignorée"
@@ -1151,10 +1279,27 @@ cmd_config_validate() {
         # Présence de la connexion elle-même, pas de son login : certains types (kafka, http
         # avec client_id/secret dans .extra) n'ont légitimement pas de login/password.
         local exists
-        exists=$(printf '%s' "$_conns_json" | jq -r --arg c "$conn_id" 'any(.[]; .conn_id == $c)')
+        exists=$(printf '%s' "$_conns_json" | _host_python -c "
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = []
+print('true' if any(c.get('conn_id') == sys.argv[1] for c in data) else 'false')
+" "$conn_id" 2>/dev/null)
         if [[ "$exists" == "true" ]]; then
             local login
-            login=$(printf '%s' "$_conns_json" | jq -r --arg c "$conn_id" '.[] | select(.conn_id == $c) | .login // ""')
+            login=$(printf '%s' "$_conns_json" | _host_python -c "
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = []
+for c in data:
+    if c.get('conn_id') == sys.argv[1]:
+        print(c.get('login') or '')
+        break
+" "$conn_id" 2>/dev/null)
             echo "  ✓ $conn_id${login:+ (login: $login)}"
         else
             echo "  ✗ $conn_id (connexion absente)"
@@ -1210,15 +1355,33 @@ cmd_config_backup() {
 
     # Export des variables Airflow
     log_info "Export des variables Airflow..."
-    $DOCKER_CMD exec -T airflow-apiserver airflow variables export - > "$backup_path/airflow_variables_export.json" 2>/dev/null || true
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables export - 2>/dev/null \
+        | _extract_json_payload > "$backup_path/airflow_variables_export.json" || true
+    if command -v jq &> /dev/null && ! jq empty "$backup_path/airflow_variables_export.json" 2>/dev/null; then
+        log_warning "  Export des variables potentiellement invalide (JSON non parsable) — à vérifier avant restauration"
+    fi
 
     # Export des connexions (format URI)
     log_info "Export des connexions Airflow..."
-    $DOCKER_CMD exec -T airflow-apiserver airflow connections export - --file-format json > "$backup_path/airflow_connections_export.json" 2>/dev/null || true
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections export - --file-format json 2>/dev/null \
+        | _extract_json_payload > "$backup_path/airflow_connections_export.json" || true
+    if command -v jq &> /dev/null && ! jq empty "$backup_path/airflow_connections_export.json" 2>/dev/null; then
+        log_warning "  Export des connexions potentiellement invalide (JSON non parsable) — à vérifier avant restauration"
+    fi
 
     # Créer une archive
     log_info "Création de l'archive..."
-    tar -czf "${backup_path}.tar.gz" -C "$backup_dir" "$backup_name"
+    # Echec explicitement verifie (et return 1 en premier relais) : cette fonction est appelee
+    # en condition de if dans cmd_update, qui ne doit pas croire a un succes si la derniere
+    # commande de la fonction (le ls plus bas) reussit alors que le tar, lui, a echoue.
+    if ! tar -czf "${backup_path}.tar.gz" -C "$backup_dir" "$backup_name"; then
+        log_error "Échec de la création de l'archive de configuration"
+        return 1
+    fi
+    if [[ ! -s "${backup_path}.tar.gz" ]]; then
+        log_error "Archive de configuration vide ou absente après tar"
+        return 1
+    fi
     rm -rf "$backup_path"
 
     log_success "Sauvegarde créée: ${backup_path}.tar.gz"
@@ -1285,13 +1448,13 @@ cmd_config_restore() {
     # Import des variables Airflow
     if [[ -f "$backup_dir/airflow_variables_export.json" ]]; then
         log_info "Import des variables Airflow..."
-        $DOCKER_CMD exec -T airflow-apiserver airflow variables import - < "$backup_dir/airflow_variables_export.json" 2>/dev/null || true
+        $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables import - < "$backup_dir/airflow_variables_export.json" 2>/dev/null || true
     fi
 
     # Import des connexions Airflow
     if [[ -f "$backup_dir/airflow_connections_export.json" ]]; then
         log_info "Import des connexions Airflow..."
-        $DOCKER_CMD exec -T airflow-apiserver airflow connections import "$backup_dir/airflow_connections_export.json" 2>/dev/null || true
+        $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections import "$backup_dir/airflow_connections_export.json" 2>/dev/null || true
     fi
 
     # Nettoyage
@@ -1374,10 +1537,10 @@ cmd_delete_user() {
 _get_airflow_conn() {
     local conn_id=$1 field=$2
     # $field passé en sys.argv[1] — jamais interpolé dans le code Python
-    $DOCKER_CMD exec -T airflow-apiserver airflow connections get "$conn_id" \
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections get "$conn_id" \
         --output json 2>/dev/null \
-        | tail -n 1 \
-        | python3 -c "import json,sys; d=json.load(sys.stdin); r=d[0] if isinstance(d,list) else d; print(r.get(sys.argv[1]) or '')" "$field"
+        | _extract_json_payload \
+        | _host_python -c "import json,sys; d=json.load(sys.stdin); r=d[0] if isinstance(d,list) else d; print(r.get(sys.argv[1]) or '')" "$field"
 }
 
 ###############################################################################
@@ -1386,11 +1549,11 @@ _get_airflow_conn() {
 
 _load_pg_creds() {
     local _json _parsed
-    _json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections get postgres_data \
-        --output json 2>/dev/null | tail -n 1)
+    _json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections get postgres_data \
+        --output json 2>/dev/null | _extract_json_payload)
 
     # Parse tous les champs en un seul appel Python (séparateur \x1f)
-    _parsed=$(echo "$_json" | python3 -c "
+    _parsed=$(echo "$_json" | _host_python -c "
 import json, sys
 d = json.load(sys.stdin)
 r = d[0] if isinstance(d, list) else d
@@ -1430,7 +1593,7 @@ print('\x1f'.join([
 _pg_exec() {
     PG_HOST="$PG_HOST" PG_PORT="$PG_PORT" PG_DB="$PG_DB" \
     PG_USER="$PG_USER" PG_PASSWORD="$PG_PASSWORD" \
-        python3 scripts/lib/pg_client.py "$@"
+        _host_python scripts/lib/pg_client.py "$@"
 }
 
 _pg_escape() {
@@ -1551,9 +1714,9 @@ cmd_load_tables() {
 
     # Chargement des credentials API depuis la connexion Airflow oauth_api (même pattern que _load_pg_creds)
     local _api_json _api_parsed _api_host _api_client_id _api_client_secret _api_token_url ACCESS_TOKEN ADMIN_ENDPOINT_RESOLVED
-    _api_json=$($DOCKER_CMD exec -T airflow-apiserver airflow connections get oauth_api \
-        --output json 2>/dev/null)
-    _api_parsed=$(echo "$_api_json" | python3 -c "
+    _api_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections get oauth_api \
+        --output json 2>/dev/null | _extract_json_payload)
+    _api_parsed=$(echo "$_api_json" | _host_python -c "
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -1579,7 +1742,7 @@ except Exception:
         _TOKEN_RESP=$(curl -s --max-time 10 -X POST "$_api_token_url" \
             -u "$_api_client_id:$_api_client_secret" \
             -d "grant_type=client_credentials" 2>/dev/null)
-        ACCESS_TOKEN=$(echo "$_TOKEN_RESP" | python3 -c "
+        ACCESS_TOKEN=$(echo "$_TOKEN_RESP" | _host_python -c "
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -1591,10 +1754,10 @@ except Exception:
     fi
 
     local _universite _endpoint_admin _api_source _endpoint_entrepot
-    _universite=$($DOCKER_CMD exec -T airflow-apiserver airflow variables get universite 2>/dev/null || echo "")
-    _endpoint_admin=$($DOCKER_CMD exec -T airflow-apiserver airflow variables get api_endpoint_admin 2>/dev/null || echo "")
-    _api_source=$($DOCKER_CMD exec -T airflow-apiserver airflow variables get amue_api_source 2>/dev/null || echo "cdv")
-    _endpoint_entrepot=$($DOCKER_CMD exec -T airflow-apiserver airflow variables get api_endpoint_entrepot 2>/dev/null || echo "finances/entrepotdedonnees/v1/preprod/ul")
+    _universite=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables get universite 2>/dev/null | _strip_airflow_log_noise || echo "")
+    _endpoint_admin=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables get api_endpoint_admin 2>/dev/null | _strip_airflow_log_noise || echo "")
+    _api_source=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables get amue_api_source 2>/dev/null | _strip_airflow_log_noise || echo "cdv")
+    _endpoint_entrepot=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables get api_endpoint_entrepot 2>/dev/null | _strip_airflow_log_noise || echo "finances/entrepotdedonnees/v1/preprod/ul")
     ADMIN_ENDPOINT_RESOLVED="${_endpoint_admin/\$\{univ\}/$_universite}"
     _endpoint_entrepot="${_endpoint_entrepot/\$\{univ\}/$_universite}"
 
@@ -1623,7 +1786,7 @@ except Exception:
                     -H "Authorization: Bearer $ACCESS_TOKEN" \
                     -H "Accept: text/plain" \
                     "$_api_host/${_endpoint_entrepot}/rpc/get_file?nom_table=${T_NAME}.keys" 2>/dev/null)
-                T_PK=$(echo "$_KEYS_RESP" | python3 -c "
+                T_PK=$(echo "$_KEYS_RESP" | _host_python -c "
 import sys, re
 text = sys.stdin.read().strip()
 # Valide : liste d'identifiants SQL (MANDT,WERKS) — rejette les messages d'erreur
@@ -1642,7 +1805,7 @@ elif text:
                 _KEYS_RESP=$(curl -s --max-time 10 \
                     -H "Authorization: Bearer $ACCESS_TOKEN" \
                     "$_api_host/$ADMIN_ENDPOINT_RESOLVED?get=$T_NAME.keys&f=json" 2>/dev/null)
-                T_PK=$(echo "$_KEYS_RESP" | python3 -c "
+                T_PK=$(echo "$_KEYS_RESP" | _host_python -c "
 import json, sys
 text = sys.stdin.read()
 try:
@@ -1870,7 +2033,18 @@ cmd_db_backup() {
     local backup_file="${backup_dir}/${PG_DB}_${timestamp}.sql"
 
     log_info "Sauvegarde de la base de données ($PG_DB)..."
-    PGPASSWORD="$PG_PASSWORD" $DOCKER_CMD exec -T postgres-data pg_dump -U "$PG_USER" "$PG_DB" > "$backup_file"
+    # Echec explicitement verifie et return 1 : cette fonction est appelee en condition de if
+    # dans cmd_update, qui ne doit pas croire a un succes a cause du log_success final.
+    if ! PGPASSWORD="$PG_PASSWORD" $DOCKER_CMD exec -T postgres-data pg_dump -U "$PG_USER" "$PG_DB" > "$backup_file"; then
+        log_error "Échec de la sauvegarde de la base de données"
+        rm -f "$backup_file"
+        return 1
+    fi
+    if [[ ! -s "$backup_file" ]]; then
+        log_error "Sauvegarde vide — pg_dump a probablement échoué silencieusement"
+        rm -f "$backup_file"
+        return 1
+    fi
     log_success "Sauvegarde créée: $backup_file"
 }
 
@@ -1944,7 +2118,7 @@ _configure_api_source() {
 
     # Vérifie si la variable est déjà définie dans Airflow
     local current_source
-    current_source=$($DOCKER_CMD exec -T airflow-apiserver airflow variables get amue_api_source 2>/dev/null || true)
+    current_source=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables get amue_api_source 2>/dev/null | _strip_airflow_log_noise || true)
 
     if [[ -n "$current_source" && "$force" != "--force" ]]; then
         log_info "Source API déjà configurée : $current_source (utilisez --force pour modifier)"
@@ -1985,7 +2159,7 @@ _configure_api_source() {
     # Mise à jour du template config/airflow_variables.json (pour les prochains syncs)
     local template="config/airflow_variables.json"
     if [[ -f "$template" ]]; then
-        python3 -c "
+        _host_python -c "
 import json, sys
 with open('$template', encoding='utf-8') as f:
     data = json.load(f)
@@ -2009,10 +2183,20 @@ _sync_variables() {
     fi
 
     local current_json
-    current_json=$($DOCKER_CMD exec -T airflow-apiserver airflow variables export - 2>/dev/null)
+    current_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables export - 2>/dev/null | _extract_json_payload)
+
+    # Garde-fou : si le JSON des variables actuelles est illisible (même après filtrage du bruit
+    # de log), on refuse de continuer plutôt que de laisser le script Python ci-dessous retomber
+    # silencieusement sur current={} — ce qui ferait traiter TOUTES les clés du template comme
+    # "NEW" et écraserait les valeurs personnalisées existantes (contraire à l'invariant documenté
+    # ci-dessus).
+    if ! echo "$current_json" | _host_python -c "import json,sys; json.load(sys.stdin)" 2>/dev/null; then
+        log_error "Impossible de lire les variables Airflow actuelles (sortie invalide) — synchronisation annulée par sécurité"
+        return 1
+    fi
 
     local diff_output
-    diff_output=$(echo "$current_json" | python3 -c "
+    diff_output=$(echo "$current_json" | _host_python -c "
 import json, sys
 
 with open('$template', encoding='utf-8') as f:
@@ -2353,7 +2537,7 @@ cmd_version() {
     $DOCKER_CMD version --short 2>/dev/null || echo "N/A"
 
     if $DOCKER_CMD ps | grep -q "airflow-apiserver"; then
-        $DOCKER_CMD exec -T airflow-apiserver bash -c "
+        $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver bash -c "
             echo -n 'Airflow: '; airflow version 2>/dev/null || echo 'N/A'
             echo -n 'Python: '; python --version 2>/dev/null || echo 'N/A'
         "
@@ -2372,7 +2556,9 @@ cmd_health() {
 
     # Vérification des containers
     log_info "=== État des containers ==="
-    $DOCKER_CMD ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+    # .Name (singulier) : c'est le champ docker-compose (v2), pas .Names (docker ps classique) —
+    # avec .Names, le gabarit Go ne resout rien et affiche litteralement "<no value>" en en-tete.
+    $DOCKER_CMD ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}"
 
     echo ""
     log_info "=== Santé Airflow ==="
@@ -2384,9 +2570,11 @@ cmd_health() {
         log_error "API Server: KO"
     fi
 
-    # Scheduler — hostname évalué dans le container (pas sur le host)
-    if $DOCKER_CMD exec -T airflow-scheduler bash -c \
-        'airflow jobs check --job-type SchedulerJob --hostname "$(hostname)"' 2>/dev/null; then
+    # Scheduler — hostname évalué dans le container (pas sur le host). "airflow jobs check"
+    # imprime lui-même "Found one alive job." sur stdout : redondant avec le log_success
+    # juste en dessous, donc supprimé (seul le statut de sortie nous intéresse ici).
+    if $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-scheduler bash -c \
+        'airflow jobs check --job-type SchedulerJob --hostname "$(hostname)"' > /dev/null 2>&1; then
         log_success "Scheduler: OK"
     else
         log_warning "Scheduler: vérification manuelle requise"
@@ -2408,12 +2596,15 @@ cmd_health() {
     echo ""
     log_info "=== Métriques ==="
     local _dags_json total active
-    _dags_json=$($DOCKER_CMD exec -T airflow-apiserver airflow dags list --output json 2>/dev/null || echo "[]")
-    read -r total active < <(echo "$_dags_json" | python3 -c "
+    _dags_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow dags list --output json 2>/dev/null | _extract_json_payload || echo "[]")
+    read -r total active < <(echo "$_dags_json" | _host_python -c "
 import json, sys
 lst = json.load(sys.stdin)
 lst = lst if isinstance(lst, list) else []
-print(len(lst), sum(1 for x in lst if not x.get('is_paused', True)))
+def _is_paused(v):
+    # is_paused est une chaine ('True'/'False'), pas un booleen, dans la sortie --output json
+    return str(v).strip().lower() != 'false'
+print(len(lst), sum(1 for x in lst if not _is_paused(x.get('is_paused', True))))
 " 2>/dev/null || echo "0 0")
     echo "DAGs totaux : $total"
     echo "DAGs actifs : $active"
@@ -2421,12 +2612,31 @@ print(len(lst), sum(1 for x in lst if not x.get('is_paused', True)))
 
 cmd_failed() {
     local limit=${1:-20}
+    if [[ ! "$limit" =~ ^[0-9]+$ ]]; then
+        log_error "Valeur invalide pour la limite : '$limit'"
+        exit 1
+    fi
+
     log_info "Tâches en échec récentes (limite: $limit)..."
     echo ""
 
-    $DOCKER_CMD exec -T airflow-apiserver airflow tasks failed-deps --limit "$limit" 2>/dev/null || \
-    $DOCKER_CMD exec -T airflow-apiserver bash -c "
-        airflow dags list-runs --state failed -o table 2>/dev/null | head -$((limit + 2))
+    # Ni "airflow tasks failed-deps" (diagnostique UNE tâche precise via 3 arguments positionnels
+    # obligatoires dag_id/task_id/run_id, pas une liste) ni "airflow dags list-runs" (exige un
+    # dag_id, ne peut pas interroger tous les DAGs a la fois) ne font ce qu'on veut ici — constate
+    # en test reel : les deux anciens appels n'affichaient que leur texte d'aide. Une boucle sur
+    # chaque DAG via la CLI serait correcte mais tres lente (chaque appel `airflow` redemarre et
+    # recharge tous les plugins, ~2s - plus d'une minute pour la trentaine de DAGs de ce projet).
+    # Requete SQL directe sur task_instance (table de la base de metadonnees Airflow) : instantane.
+    local pg_user pg_db
+    pg_user=$(grep "^POSTGRES_USER=" .env 2>/dev/null | cut -d'=' -f2- || true)
+    pg_db=$(grep "^POSTGRES_DB=" .env 2>/dev/null | cut -d'=' -f2- || true)
+
+    $DOCKER_CMD exec -T postgres psql -U "${pg_user:-airflow}" -d "${pg_db:-airflow}" -c "
+        SELECT dag_id, task_id, run_id, end_date
+        FROM task_instance
+        WHERE state = 'failed'
+        ORDER BY end_date DESC
+        LIMIT $limit;
     " || log_warning "Impossible de récupérer les tâches en échec"
 }
 
@@ -2444,20 +2654,36 @@ cmd_task_logs() {
 
     log_info "Logs de la tâche $task_id du DAG $dag_id..."
 
-    if [[ -n "$run_id" ]]; then
-        airflow_exec tasks logs "$dag_id" "$task_id" "$run_id"
-    else
-        # Récupère le dernier run_id — dag_id et task_id passés en args positionnels (évite l'injection)
-        log_info "Recherche du dernier run..."
-        $DOCKER_CMD exec -T airflow-apiserver bash -c '
-            LAST_RUN=$(airflow dags list-runs -d "$1" -o plain 2>/dev/null | head -1 | awk "{print \$3}")
-            if [[ -n "$LAST_RUN" ]]; then
-                airflow tasks logs "$1" "$2" "$LAST_RUN"
-            else
-                echo "Aucun run trouvé pour ce DAG"
-            fi
-        ' _ "$dag_id" "$task_id"
-    fi
+    # "airflow tasks logs" n'existe pas comme sous-commande dans cette version d'Airflow
+    # (sous-commandes réelles de "tasks" : clear, failed-deps, list, render, state,
+    # states-for-dag-run, test — aucune "logs", constaté en test réel). Les logs sont lus
+    # directement depuis les fichiers du volume logs/, au layout standard Airflow :
+    # dag_id=X/run_id=Y/task_id=Z/attempt=N.log. dag_id/task_id/run_id passés en args
+    # positionnels ($1/$2/$3) à un bash -c en apostrophes simples : jamais interpolés
+    # dans le script, donc pas d'injection même si l'un d'eux contient des caractères spéciaux.
+    $DOCKER_CMD exec -T airflow-apiserver bash -c '
+        run_dir="/opt/airflow/logs/dag_id=$1/run_id=$3"
+        if [[ -z "$3" ]]; then
+            # Dernier run : tri lexical du nom de répertoire, fiable car run_id (manual__... ou
+            # scheduled__...) embarque un timestamp ISO8601 qui trie dans le bon ordre.
+            run_dir=$(ls -d "/opt/airflow/logs/dag_id=$1"/run_id=* 2>/dev/null | sort | tail -1)
+        fi
+        if [[ -z "$run_dir" || ! -d "$run_dir" ]]; then
+            echo "Aucun run trouvé pour ce DAG" >&2
+            exit 1
+        fi
+        task_dir="$run_dir/task_id=$2"
+        if [[ ! -d "$task_dir" ]]; then
+            echo "Aucun log pour cette tâche dans ce run ($task_dir)" >&2
+            exit 1
+        fi
+        last_attempt=$(ls "$task_dir"/attempt=*.log 2>/dev/null | sort -V | tail -1)
+        if [[ -z "$last_attempt" ]]; then
+            echo "Aucun fichier de log dans $task_dir" >&2
+            exit 1
+        fi
+        cat "$last_attempt"
+    ' _ "$dag_id" "$task_id" "$run_id"
 }
 
 ###############################################################################
@@ -2467,7 +2693,7 @@ cmd_task_logs() {
 cmd_pause_all() {
     log_info "Mise en pause de tous les DAGs..."
 
-    $DOCKER_CMD exec -T airflow-apiserver bash -c "
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver bash -c "
         airflow dags list -o plain 2>/dev/null | tail -n +2 | while read dag_id _; do
             airflow dags pause \"\$dag_id\" 2>/dev/null && echo \"  - \$dag_id: pausé\"
         done
@@ -2479,7 +2705,7 @@ cmd_pause_all() {
 cmd_unpause_all() {
     log_info "Réactivation de tous les DAGs..."
 
-    $DOCKER_CMD exec -T airflow-apiserver bash -c "
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver bash -c "
         airflow dags list -o plain 2>/dev/null | tail -n +2 | while read dag_id _; do
             airflow dags unpause \"\$dag_id\" 2>/dev/null && echo \"  - \$dag_id: actif\"
         done
@@ -2530,7 +2756,9 @@ cmd_cleanup_logs() {
 
     # Logs locaux
     local count_local
-    count_local=$(find logs -type f -mtime +$days 2>/dev/null | wc -l)
+    # || true : si le dossier logs/ n'existe pas, find sort en erreur (1) avant même de
+    # chercher — sous pipefail+set -e ça tuerait le script au lieu de rapporter 0 fichier.
+    count_local=$(find logs -type f -mtime +$days 2>/dev/null | wc -l) || true
     find logs -type f -mtime +$days -delete 2>/dev/null || true
     find logs -type d -empty -delete 2>/dev/null || true
     log_success "Logs locaux supprimés: $count_local fichiers"
@@ -2620,10 +2848,10 @@ cmd_validate() {
 
     # Comptage via JSON (evite de compter l'en-tete du tableau texte)
     local _errors_json error_count
-    _errors_json=$($DOCKER_CMD exec -T airflow-apiserver \
-        airflow dags list-import-errors --output json 2>/dev/null || echo "[]")
+    _errors_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver \
+        airflow dags list-import-errors --output json 2>/dev/null | _extract_json_payload || echo "[]")
     error_count=$(echo "$_errors_json" | \
-        python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,list) else 0)" \
+        _host_python -c "import json,sys; d=json.load(sys.stdin); print(len(d) if isinstance(d,list) else 0)" \
         2>/dev/null || echo "0")
 
     if [[ "$error_count" -eq 0 ]]; then
@@ -2659,7 +2887,11 @@ cmd_lint() {
     else
         log_warning "Aucun linter disponible (ruff, flake8)"
         log_warning "Installation de ruff dans le container (sera perdu au prochain restart)..."
-        $DOCKER_CMD exec -T airflow-apiserver pip install ruff --quiet
+        # "pip" tout court resout vers /root/bin/pip (inaccessible a l'utilisateur non-root du
+        # conteneur) car /root/bin precede /home/airflow/.local/bin dans le PATH non-login utilise
+        # par `docker exec` sans shell — constate en test reel ("Permission denied"). "python -m
+        # pip" invoque le pip du bon interpreteur directement, sans dependre de cette resolution.
+        $DOCKER_CMD exec -T airflow-apiserver python -m pip install ruff --quiet
         $DOCKER_CMD exec -T airflow-apiserver ruff check /opt/airflow/dags/ || true
     fi
 }

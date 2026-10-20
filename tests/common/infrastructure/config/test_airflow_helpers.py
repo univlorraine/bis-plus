@@ -15,7 +15,12 @@ class TestAirflowVariableManagerGet:
     """Tests pour AirflowVariableManager.get - vrais chemins de code."""
 
     def test_get_via_sdk_success(self):
-        """get() utilise SDK Variable quand disponible."""
+        """get() utilise SDK Variable quand disponible.
+
+        Le default passe au SDK est un sentinel interne (pas le default appelant) : voir
+        test_get_falls_through_to_models_when_sdk_cannot_resolve_outside_task_context pour
+        le pourquoi. On vérifie juste que l'appel se fait sur la bonne clé.
+        """
         mock_sdk_module = MagicMock()
         mock_sdk_module.Variable.get.return_value = "sdk_value"
 
@@ -23,18 +28,41 @@ class TestAirflowVariableManagerGet:
             result = AirflowVariableManager.get("test_key")
 
         assert result == "sdk_value"
-        mock_sdk_module.Variable.get.assert_called_once_with("test_key", default=None)
+        args, kwargs = mock_sdk_module.Variable.get.call_args
+        assert args == ("test_key",)
+        assert "default" in kwargs
 
-    def test_get_via_sdk_with_default(self):
-        """get() passe le default au SDK."""
-        mock_sdk_module = MagicMock()
-        mock_sdk_module.Variable.get.return_value = "fallback"
-
-        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+    def test_get_returns_caller_default_when_sdk_and_models_unavailable(self):
+        """get() renvoie le default appelant quand ni SDK ni models ne sont disponibles."""
+        with patch.dict('sys.modules', {'airflow.sdk': None, 'airflow.models': None}):
             result = AirflowVariableManager.get("missing", default="fallback")
 
         assert result == "fallback"
-        mock_sdk_module.Variable.get.assert_called_once_with("missing", default="fallback")
+
+    def test_get_falls_through_to_models_when_sdk_cannot_resolve_outside_task_context(self):
+        """Régression : airflow.sdk.Variable.get() ne lève PAS d'exception quand il ne peut
+        pas résoudre la variable en dehors d'un contexte d'exécution de tâche (ex: script
+        manuel `python -c`, comme ceux utilisés par manage.sh) — il renvoie silencieusement
+        le default qu'on lui donne, même si la variable existe réellement (constaté en test
+        réel : Variable.get('universite', default='X') renvoyait 'X' alors que la variable
+        existe). get() doit alors retomber sur airflow.models, qui résout correctement la
+        valeur car il interroge directement la base de métadonnées sans dépendre d'un
+        contexte d'exécution.
+        """
+        mock_sdk_module = MagicMock()
+        # Simule le comportement réel hors contexte de tâche : le SDK renvoie le default
+        # tel quel (ici le sentinel interne), sans lever, même si 'key' existe réellement.
+        mock_sdk_module.Variable.get.side_effect = lambda key, default: default
+
+        mock_models_module = MagicMock()
+        mock_models_module.Variable.get.return_value = "real_value"
+
+        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+            with patch.dict('sys.modules', {'airflow.models': mock_models_module}):
+                result = AirflowVariableManager.get("key", default="unused_default")
+
+        assert result == "real_value"
+        mock_models_module.Variable.get.assert_called_once_with("key", default_var="unused_default")
 
     def test_get_fallback_to_models_on_import_error(self):
         """get() fallback vers models si SDK ImportError."""

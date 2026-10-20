@@ -71,10 +71,13 @@ verify_project_paths() {
     echo "  ENV_FILE_PATH:      ${ENV_FILE_PATH:-<non défini>}"
     echo ""
 
-    [[ ! -d "$AIRFLOW_PROJ_DIR" ]] && { log_error "AIRFLOW_PROJ_DIR n'existe pas: $AIRFLOW_PROJ_DIR"; ((errors++)); }
+    # ((errors+=1)) et non ((errors++)) : le post-incrément s'évalue à l'ANCIENNE valeur (0 au
+    # premier appel), donc a un statut de sortie "faux" sous set -e — tue le script en silence
+    # au tout premier chemin manquant, pile le cas que cette fonction est censée signaler.
+    [[ ! -d "$AIRFLOW_PROJ_DIR" ]] && { log_error "AIRFLOW_PROJ_DIR n'existe pas: $AIRFLOW_PROJ_DIR"; ((errors+=1)); }
     [[ ! -d "$AIRFLOW_PROJ_DIR/dags" ]] && { log_warning "Dossier dags manquant: $AIRFLOW_PROJ_DIR/dags"; }
     [[ ! -d "$AIRFLOW_PROJ_DIR/plugins" ]] && { log_warning "Dossier plugins manquant: $AIRFLOW_PROJ_DIR/plugins"; }
-    [[ ! -f "$DOCKER_COMPOSE_DIR/docker-compose.yml" ]] && { log_error "docker-compose.yml non trouvé: $DOCKER_COMPOSE_DIR/docker-compose.yml"; ((errors++)); }
+    [[ ! -f "$DOCKER_COMPOSE_DIR/docker-compose.yml" ]] && { log_error "docker-compose.yml non trouvé: $DOCKER_COMPOSE_DIR/docker-compose.yml"; ((errors+=1)); }
     [[ -n "$ENV_FILE_PATH" ]] && [[ ! -f "$ENV_FILE_PATH" ]] && { log_warning "Fichier .env non trouvé: $ENV_FILE_PATH"; }
 
     return $errors

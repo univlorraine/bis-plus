@@ -192,7 +192,7 @@ setup_variables_external() {
 
     # Ecrit dans un fichier temporaire a l'interieur du container puis importe.
     # `airflow variables import -` (stdin) n'est pas supporte par toutes les versions d'Airflow.
-    if echo "$json_payload" | $docker_cmd exec -T airflow-apiserver bash -c \
+    if echo "$json_payload" | $docker_cmd exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver bash -c \
         'cat > /tmp/_av_setup.json && airflow variables import /tmp/_av_setup.json; _rc=$?; rm -f /tmp/_av_setup.json; exit $_rc' \
         2>&1 | grep -v "^$"; then
         local count
@@ -212,7 +212,7 @@ setup_connections_external() {
 
     for conn_id in $(jq -r 'keys[]' "$CONNECTIONS_FILE"); do
         # Skip si la connexion existe deja (credentials preserves dans Airflow DB)
-        if $docker_cmd exec -T airflow-apiserver airflow connections get "$conn_id" \
+        if $docker_cmd exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections get "$conn_id" \
                 > /dev/null 2>&1; then
             log_info "Connexion existante ignoree (credentials preserves): $conn_id"
             continue
@@ -238,7 +238,7 @@ setup_connections_external() {
         [[ -n "$schema" ]] && add_cmd+=(--conn-schema "$schema")
         [[ "$extra" != "{}" ]] && add_cmd+=(--conn-extra "$extra")
 
-        if $docker_cmd exec -T airflow-apiserver "${add_cmd[@]}" 2>/dev/null; then
+        if $docker_cmd exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver "${add_cmd[@]}" 2>/dev/null; then
             log_success "Connexion creee (structure): $conn_id"
             count=$((count + 1))
         else
@@ -263,11 +263,11 @@ verify_configuration() {
 
     echo ""
     log_info "=== Variables Airflow ==="
-    $docker_cmd exec -T airflow-apiserver airflow variables list
+    $docker_cmd exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables list
 
     echo ""
     log_info "=== Connexions Airflow ==="
-    $docker_cmd exec -T airflow-apiserver airflow connections list
+    $docker_cmd exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections list
 }
 
 ###############################################################################
@@ -288,17 +288,27 @@ export_configuration() {
     local timestamp
     timestamp=$(date +%Y%m%d_%H%M%S)
     local vars_export="${export_dir}/variables_${timestamp}.json"
-    local conns_export="${export_dir}/connections_${timestamp}.txt"
+    # .json et non .txt : "airflow connections export" determine le format par l'extension du
+    # fichier et rejette toute extension non reconnue ("Unsupported file format", constate en
+    # test reel) - seuls .yaml/.json/.env sont acceptes.
+    local conns_export="${export_dir}/connections_${timestamp}.json"
+    # "airflow variables/connections export" s'execute DANS le conteneur : il lui faut un chemin
+    # valide dans SON systeme de fichiers, pas le chemin hote $CONFIG_DIR (constate en test reel :
+    # "Impossible d'exporter les variables/connexions" a chaque fois, quelle que soit la syntaxe
+    # du flag CLI). config/ est monte sur /opt/airflow/config (docker-compose.yml) : meme fichier,
+    # vu depuis le conteneur — on ecrit donc a ce chemin, visible cote hote via le bind mount.
+    local vars_export_container="/opt/airflow/config/exports/variables_${timestamp}.json"
+    local conns_export_container="/opt/airflow/config/exports/connections_${timestamp}.json"
 
     # Export des variables
-    $docker_cmd exec -T airflow-apiserver airflow variables export "$vars_export" 2>/dev/null || {
+    if ! $docker_cmd exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables export "$vars_export_container" 2>/dev/null || [[ ! -s "$vars_export" ]]; then
         log_warning "Impossible d'exporter les variables"
-    }
+    fi
 
     # Export des connexions (format texte)
-    $docker_cmd exec -T airflow-apiserver airflow connections export "$conns_export" 2>/dev/null || {
+    if ! $docker_cmd exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow connections export "$conns_export_container" 2>/dev/null || [[ ! -s "$conns_export" ]]; then
         log_warning "Impossible d'exporter les connexions"
-    }
+    fi
 
     log_success "Export termine dans: $export_dir"
     log_warning "ATTENTION: L'export des connexions peut contenir des credentials!"
