@@ -1029,6 +1029,21 @@ persistant, contactez le support AMUE.
 curl -v https://sandbox.api.amue.fr/health
 ```
 
+**`AMUEDataError` — « doublons dans les données API »** : l'API a retourné
+des lignes dont la clé primaire est dupliquée. Vérifier les données source
+auprès d'AMUE ; si le problème persiste, contacter le support AMUE.
+
+*Cas particulier — espaces en début ou fin de valeur* : les colonnes sont
+des `varchar`, donc PostgreSQL distingue `'X'` et `'X '` ; deux lignes qui
+ne diffèrent que par un espace ne sont **pas** en conflit et s'importent
+normalement (deux lignes en base). Le log de doublons affiche alors
+`**DIFF**` sur la colonne concernée. Si un import échoue sur un doublon
+dont la seule différence visible est un espacement, c'est un faux positif
+du détecteur : `_build_pk_key` et `_matches_pk`
+(`plugins/common/application/duplicate_detector.py`) doivent comparer les
+valeurs **sans** `strip()` pour rester alignés sur la contrainte
+`PRIMARY KEY`.
+
 ### 5.6 `ConcurrentImportError` — verrou bloqué
 
 Symptôme : impossible de lancer un nouvel import, le DAG échoue tout de

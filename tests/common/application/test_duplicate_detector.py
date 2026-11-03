@@ -2,8 +2,7 @@
 """
 Tests unitaires pour DuplicateDetector.
 """
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from common.application.duplicate_detector import DuplicateDetector
 
@@ -116,6 +115,54 @@ class TestDetectDuplicatesInBatch:
         result = detector.detect_duplicates_in_batch([], ["id"], ["id"])
 
         assert result == {}
+
+    def test_espaces_finaux_distincts_ne_sont_pas_des_doublons(self):
+        """Cas ust12 : 'X' et 'X ' sont deux valeurs varchar distinctes en base.
+
+        La contrainte PRIMARY KEY PostgreSQL les accepte toutes les deux
+        ('X' <> 'X ' pour un varchar) : le détecteur ne doit donc pas les
+        fusionner en une seule clé, sinon l'import est bloqué à tort.
+        """
+        detector = DuplicateDetector()
+        batch = [
+            ("S_RFC", "T_C488068200", "A", "RFC_NAME", "SVRS_GET_VERSION_ENHC_40", ""),
+            ("S_RFC", "T_C488068200", "A", "RFC_NAME", "SVRS_GET_VERSION_ENHC_40 ", ""),
+        ]
+        columns = ["objct", "auth", "aktps", "field", "von", "bis"]
+        primary_keys = ["objct", "auth", "aktps", "field", "von", "bis"]
+
+        result = detector.detect_duplicates_in_batch(batch, columns, primary_keys)
+
+        assert result == {}
+
+    def test_espaces_initiaux_distincts_ne_sont_pas_des_doublons(self):
+        """Même règle en tête de valeur : ' X' <> 'X' pour un varchar."""
+        detector = DuplicateDetector()
+        batch = [
+            ("S_RFC", " RFC_NAME"),
+            ("S_RFC", "RFC_NAME"),
+        ]
+        columns = ["objct", "field"]
+        primary_keys = ["objct", "field"]
+
+        result = detector.detect_duplicates_in_batch(batch, columns, primary_keys)
+
+        assert result == {}
+
+    def test_detecte_le_doublon_exact_avec_espaces_finaux(self):
+        """Deux valeurs identiques, espaces finaux compris, restent un doublon."""
+        detector = DuplicateDetector()
+        batch = [
+            ("S_RFC", "SVRS_GET_VERSION_ENHC_40 "),
+            ("S_RFC", "SVRS_GET_VERSION_ENHC_40 "),
+        ]
+        columns = ["objct", "von"]
+        primary_keys = ["objct", "von"]
+
+        result = detector.detect_duplicates_in_batch(batch, columns, primary_keys)
+
+        assert len(result) == 1
+        assert len(next(iter(result.values()))) == 2
 
     def test_invalid_pk_column_returns_empty(self):
         """Test colonne PK invalide retourne vide."""
@@ -349,16 +396,16 @@ class TestBuildPkKey:
         assert key == "id="
         assert values == {"id": ""}
 
-    def test_strips_whitespace(self):
-        """Test supprime les espaces."""
+    def test_preserves_whitespace(self):
+        """Test conserve les espaces : PostgreSQL distingue '  ABC  ' de 'ABC'."""
         detector = DuplicateDetector()
         record = ("  ABC  ", "test")
         pk_indices = [("code", 0)]
 
         key, values = detector._build_pk_key(record, pk_indices)
 
-        assert key == "code=ABC"
-        assert values == {"code": "ABC"}
+        assert key == "code=  ABC  "
+        assert values == {"code": "  ABC  "}
 
 
 class TestMatchesPk:
@@ -396,6 +443,17 @@ class TestMatchesPk:
         result = detector._matches_pk(record, pk_indices, pk_values)
 
         assert result is True
+
+    def test_no_match_si_espace_final_different(self):
+        """Un espace final rend la valeur différente (comparaison PostgreSQL)."""
+        detector = DuplicateDetector()
+        record = ("SVRS_GET_VERSION_ENHC_40 ", "test")
+        pk_indices = [("von", 0)]
+        pk_values = {"von": "SVRS_GET_VERSION_ENHC_40"}
+
+        result = detector._matches_pk(record, pk_indices, pk_values)
+
+        assert result is False
 
     def test_partial_match_returns_false(self):
         """Test correspondance partielle retourne False."""

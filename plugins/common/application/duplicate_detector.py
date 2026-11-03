@@ -324,12 +324,20 @@ class DuplicateDetector:
         record: tuple,
         pk_indices: List[tuple[str, int]]
     ) -> tuple[str, Dict[str, str]]:
-        """Construit la cle de PK et le dict des valeurs"""
+        """Construit la cle de PK et le dict des valeurs.
+
+        Les valeurs ne sont PAS normalisees (pas de ``strip``) : la
+        comparaison doit refleter exactement celle de PostgreSQL sur la
+        contrainte PRIMARY KEY. Pour un ``varchar``, ``'X'`` et ``'X '``
+        sont deux valeurs distinctes : les fusionner produirait un faux
+        doublon et bloquerait un import pourtant valide (cf. table ust12,
+        ou l'API renvoie des valeurs avec espace final).
+        """
         pk_key_parts = []
         pk_values = {}
 
         for pk_name, pk_idx in pk_indices:
-            val = str(record[pk_idx]).strip() if record[pk_idx] is not None else ""
+            val = str(record[pk_idx]) if record[pk_idx] is not None else ""
             pk_key_parts.append(f"{pk_name}={val}")
             pk_values[pk_name] = val
 
@@ -341,10 +349,15 @@ class DuplicateDetector:
         pk_indices: List[tuple[str, int]],
         pk_values: Dict[str, str]
     ) -> bool:
-        """Verifie si un record correspond aux valeurs de PK"""
+        """Verifie si un record correspond aux valeurs de PK.
+
+        Comparaison exacte, sans ``strip`` : PostgreSQL distingue ``'X'`` de
+        ``'X '`` sur un ``varchar``. Normaliser ici ferait remonter la
+        mauvaise ligne dans les diagnostics de conflit.
+        """
         for pk_name, pk_idx in pk_indices:
-            record_val = str(record[pk_idx]).strip() if record[pk_idx] is not None else ""
-            expected_val = pk_values.get(pk_name, pk_values.get(pk_name.upper(), "")).strip()
+            record_val = str(record[pk_idx]) if record[pk_idx] is not None else ""
+            expected_val = pk_values.get(pk_name, pk_values.get(pk_name.upper(), ""))
 
             if record_val != expected_val:
                 return False
