@@ -44,11 +44,10 @@ WORKFLOW
 """
 import logging
 
-from airflow.models.param import Param
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
-from airflow.sdk import dag, task
-from airflow.utils.trigger_rule import TriggerRule
+from airflow.sdk import Param, dag, task
+from airflow.task.trigger_rule import TriggerRule
 
 from amue.infrastructure.notifications import send_failure_notification
 from amue.tasks.discovery_dag import (

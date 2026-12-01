@@ -29,8 +29,7 @@ UTILISATION
 """
 import logging
 
-from airflow.models.param import Param
-from airflow.sdk import dag
+from airflow.sdk import Param, dag
 
 from amue.infrastructure.bluegreen_callbacks import dag_failure_rollback
 from amue.infrastructure.notifications import send_failure_notification

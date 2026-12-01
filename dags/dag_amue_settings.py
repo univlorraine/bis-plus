@@ -38,8 +38,7 @@ import logging
 import re
 from pathlib import Path
 
-from airflow.models.param import Param
-from airflow.sdk import dag, task
+from airflow.sdk import Param, dag, task
 
 from amue.infrastructure.config.settings import AMUEConfig
 from amue.infrastructure.notifications import send_failure_notification

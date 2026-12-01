@@ -26,8 +26,7 @@ UTILISATION
 """
 import logging
 
-from airflow.models.param import Param
-from airflow.sdk import dag
+from airflow.sdk import Param, dag
 
 from common.dags import DEFAULT_START_DATE, standard_default_args
 from ecc.infrastructure.notifications import send_ecc_failure_notification
