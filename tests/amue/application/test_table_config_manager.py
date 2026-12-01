@@ -165,6 +165,13 @@ class TestTableConfigManagerSavePrimaryKeys:
         call_args = hook.run.call_args
         assert call_args[1]['parameters'] == ('BUKRS,KOSTL', 'CSKS')
 
+    def test_save_primary_keys_does_not_raise_on_db_error(self):
+        manager, hook = make_manager()
+        hook.run.side_effect = Exception("DB error")
+
+        # Ne doit pas lever (erreur seulement loggée)
+        manager.save_primary_keys('CSKS', 'BUKRS')
+
     def test_save_primary_keys_uppercase(self):
         """table_name converti en majuscules"""
         manager, hook = make_manager()
@@ -361,3 +368,118 @@ class TestTableConfigManagerSaveAdvancedConfig:
         result = manager.save_advanced_config('UNKNOWN', primary_key='X')
 
         assert result is False
+
+    def test_raises_on_db_error(self):
+        manager, hook = make_manager()
+        hook.get_first.side_effect = Exception("DB error")
+
+        with pytest.raises(Exception, match="DB error"):
+            manager.save_advanced_config('CSKS', primary_key='X')
+
+
+class TestTableConfigManagerSetEnabledError:
+    def test_set_enabled_raises_on_db_error(self):
+        manager, hook = make_manager()
+        hook.get_first.side_effect = Exception("DB error")
+
+        with pytest.raises(Exception, match="DB error"):
+            manager.set_enabled('CSKS', True)
+
+
+class TestTableConfigManagerRegisterTables:
+    """Tests pour register_tables (idempotent, ON CONFLICT DO NOTHING)."""
+
+    def test_returns_empty_list_when_no_valid_names(self):
+        manager, hook = make_manager()
+
+        result = manager.register_tables(['', '   '])
+
+        assert result == []
+        hook.get_conn.assert_not_called()
+
+    def test_returns_empty_list_when_all_already_exist(self):
+        manager, hook = make_manager()
+        hook.get_records.return_value = [('CSKS', True, '', '', '', '')]
+
+        result = manager.register_tables(['csks'])
+
+        assert result == []
+        hook.get_conn.assert_not_called()
+
+    @patch('common.application.table_config_manager.execute_values')
+    def test_inserts_only_new_tables(self, mock_execute_values):
+        manager, hook = make_manager()
+        hook.get_records.return_value = [('CSKS', True, '', '', '', '')]
+
+        result = manager.register_tables(['csks', 'lfa1', ' prps '])
+
+        assert result == ['LFA1', 'PRPS']
+        mock_execute_values.assert_called_once()
+        inserted_rows = mock_execute_values.call_args[0][2]
+        assert set(inserted_rows) == {('LFA1', True), ('PRPS', True)}
+        hook.get_conn.return_value.commit.assert_called_once()
+
+    @patch('common.application.table_config_manager.execute_values')
+    def test_uses_provided_enabled_flag(self, mock_execute_values):
+        manager, hook = make_manager()
+        hook.get_records.return_value = []
+
+        manager.register_tables(['csks'], enabled=False)
+
+        inserted_rows = mock_execute_values.call_args[0][2]
+        assert inserted_rows == [('CSKS', False)]
+
+    @patch('common.application.table_config_manager.execute_values')
+    def test_raises_on_db_error(self, mock_execute_values):
+        manager, hook = make_manager()
+        hook.get_records.return_value = []
+        mock_execute_values.side_effect = Exception("DB error")
+
+        with pytest.raises(Exception, match="DB error"):
+            manager.register_tables(['csks'])
+
+    def test_deduplicates_and_sorts_input_names(self):
+        manager, hook = make_manager()
+        hook.get_records.return_value = [('CSKS', True, '', '', '', '')]
+
+        with patch('common.application.table_config_manager.execute_values') as mock_execute_values:
+            manager.register_tables(['prps', 'csks', 'PRPS'])
+
+        inserted_rows = mock_execute_values.call_args[0][2]
+        assert inserted_rows == [('PRPS', True)]
+
+
+class TestTableConfigManagerSaveSetupResult:
+    def test_saves_fingerprints_and_primary_keys(self):
+        manager, hook = make_manager()
+
+        manager.save_setup_result('csks', 'fp_api', 'fp_local', 'BUKRS,KOSTL')
+
+        hook.run.assert_called_once()
+        params = hook.run.call_args[1]['parameters']
+        assert params == ('fp_api', 'fp_local', 'BUKRS,KOSTL', 'CSKS')
+
+    def test_raises_on_db_error(self):
+        manager, hook = make_manager()
+        hook.run.side_effect = Exception("DB error")
+
+        with pytest.raises(Exception, match="DB error"):
+            manager.save_setup_result('csks', 'a', 'b', 'c')
+
+
+class TestTableConfigManagerSetSetupStatus:
+    def test_updates_status(self):
+        manager, hook = make_manager()
+
+        manager.set_setup_status('csks', 'blocked')
+
+        hook.run.assert_called_once()
+        params = hook.run.call_args[1]['parameters']
+        assert params == ('blocked', 'CSKS')
+
+    def test_does_not_raise_on_db_error(self):
+        manager, hook = make_manager()
+        hook.run.side_effect = Exception("DB error")
+
+        # Ne doit pas lever (erreur seulement loggée)
+        manager.set_setup_status('csks', 'blocked')
