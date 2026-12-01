@@ -8,7 +8,7 @@ import json
 import pytest
 from unittest.mock import patch, MagicMock
 
-from common.infrastructure.config.airflow_helpers import AirflowVariableManager
+from common.infrastructure.config.airflow_helpers import AirflowVariableManager, get_airflow_connection
 
 
 class TestAirflowVariableManagerGet:
@@ -275,6 +275,16 @@ class TestAirflowVariableManagerSet:
         assert result is True
         mock_models_module.Variable.set.assert_called_once()
 
+    def test_set_returns_false_when_models_raises_generic_exception(self):
+        """set() retourne False si Variable.set() (fallback models) lève une erreur non-ImportError."""
+        with patch.dict('sys.modules', {'airflow.sdk': None}):
+            mock_models_module = MagicMock()
+            mock_models_module.Variable.set = MagicMock(side_effect=RuntimeError("DB down"))
+            with patch.dict('sys.modules', {'airflow.models': mock_models_module}):
+                result = AirflowVariableManager.set("key", "value")
+
+        assert result is False
+
     def test_set_int_serializes_to_json(self):
         """set() sérialise un int en JSON."""
         mock_sdk_module = MagicMock()
@@ -338,3 +348,69 @@ class TestAirflowVariableManagerGetOrRefreshJson:
             )
 
         assert result == ["X"]
+
+    def test_falls_back_to_empty_list_when_cached_value_is_not_valid_json(self):
+        """Cache corrompu (pas du JSON valide) : repli silencieux sur []."""
+        def _failing_fetch():
+            raise RuntimeError("API indisponible")
+
+        mock_sdk_module = MagicMock()
+        mock_sdk_module.Variable.get = MagicMock(return_value='not valid json')
+
+        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+            result = AirflowVariableManager.get_or_refresh_json("my_cache", _failing_fetch)
+
+        assert result == []
+
+
+class TestAirflowVariableManagerGetRequired:
+    """Tests pour AirflowVariableManager.get_required."""
+
+    def test_returns_value_when_present(self):
+        mock_sdk_module = MagicMock()
+        mock_sdk_module.Variable.get = MagicMock(return_value='ul')
+
+        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+            result = AirflowVariableManager.get_required('universite')
+
+        assert result == 'ul'
+
+    def test_raises_default_message_when_missing(self):
+        from airflow.exceptions import AirflowException
+
+        with patch.dict('sys.modules', {'airflow.sdk': None, 'airflow.models': None}):
+            with pytest.raises(AirflowException, match="La variable 'universite' doit être définie"):
+                AirflowVariableManager.get_required('universite')
+
+    def test_raises_custom_message_when_provided(self):
+        from airflow.exceptions import AirflowException
+
+        with patch.dict('sys.modules', {'airflow.sdk': None, 'airflow.models': None}):
+            with pytest.raises(AirflowException, match="message personnalisé"):
+                AirflowVariableManager.get_required('universite', error_msg="message personnalisé")
+
+
+class TestGetAirflowConnection:
+    """Tests pour get_airflow_connection (compat SDK/models)."""
+
+    def test_uses_sdk_connection_when_available(self):
+        mock_sdk_module = MagicMock()
+        mock_conn = MagicMock()
+        mock_sdk_module.Connection.get_connection_from_secrets.return_value = mock_conn
+
+        with patch.dict('sys.modules', {'airflow.sdk': mock_sdk_module}):
+            result = get_airflow_connection('oauth_api')
+
+        assert result is mock_conn
+        mock_sdk_module.Connection.get_connection_from_secrets.assert_called_once_with('oauth_api')
+
+    def test_falls_back_to_models_connection_when_sdk_unavailable(self):
+        mock_models_module = MagicMock()
+        mock_conn = MagicMock()
+        mock_models_module.Connection.get_connection_from_secrets.return_value = mock_conn
+
+        with patch.dict('sys.modules', {'airflow.sdk': None}):
+            with patch.dict('sys.modules', {'airflow.models': mock_models_module}):
+                result = get_airflow_connection('oauth_api')
+
+        assert result is mock_conn

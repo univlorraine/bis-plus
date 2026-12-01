@@ -164,6 +164,18 @@ class TestDetectDuplicatesInBatch:
         assert len(result) == 1
         assert len(next(iter(result.values()))) == 2
 
+    @patch('common.application.duplicate_detector.logger')
+    def test_unexpected_exception_is_caught_and_logged(self, mock_logger):
+        """Une exception inattendue pendant la détection retourne {} (pas de levée)."""
+        detector = DuplicateDetector()
+        with patch.object(DuplicateDetector, '_build_pk_key', side_effect=RuntimeError("boom")):
+            result = detector.detect_duplicates_in_batch(
+                [(1, "A")], ["id", "name"], ["id"],
+            )
+
+        assert result == {}
+        mock_logger.warning.assert_called_once()
+
     def test_invalid_pk_column_returns_empty(self):
         """Test colonne PK invalide retourne vide."""
         detector = DuplicateDetector()
@@ -230,6 +242,18 @@ class TestFindDuplicatesForPk:
         assert result[1]["_batch_index"] == 1
 
 
+    @patch('common.application.duplicate_detector.logger')
+    def test_unexpected_exception_is_caught_and_logged(self, mock_logger):
+        detector = DuplicateDetector()
+        with patch.object(DuplicateDetector, '_matches_pk', side_effect=RuntimeError("boom")):
+            result = detector.find_duplicates_for_pk(
+                [(1, "A")], ["id", "name"], ["id"], {"id": "1"},
+            )
+
+        assert result == []
+        mock_logger.warning.assert_called_once()
+
+
 class TestExtractPkFromError:
     """Tests pour extract_pk_from_error."""
 
@@ -283,6 +307,28 @@ class TestExtractPkFromError:
         result = detector.extract_pk_from_error(error_msg, primary_keys)
 
         assert result == {"code": "TEST"}
+
+    @patch('common.application.duplicate_detector.logger')
+    def test_returns_none_on_column_value_count_mismatch(self, mock_logger):
+        """2 colonnes mais 1 seule valeur extraite -> mismatch, retourne None."""
+        detector = DuplicateDetector()
+        error_msg = "DETAIL: La cle (col1, col2)=(1) existe deja."
+
+        result = detector.extract_pk_from_error(error_msg, ["col1", "col2"])
+
+        assert result is None
+        mock_logger.warning.assert_called_once()
+        assert 'Mismatch' in mock_logger.warning.call_args[0][0]
+
+    @patch('common.application.duplicate_detector.logger')
+    def test_unexpected_exception_is_caught_and_logged(self, mock_logger):
+        detector = DuplicateDetector()
+
+        result = detector.extract_pk_from_error(None, ["id"])  # re.search(None) lève TypeError
+
+        assert result is None
+        mock_logger.warning.assert_called_once()
+        assert 'Erreur extraction PK' in mock_logger.warning.call_args[0][0]
 
 
 class TestParsePkValues:
@@ -487,6 +533,22 @@ class TestLogMethods:
         assert mock_logger.error.called
 
     @patch('common.application.duplicate_detector.logger')
+    def test_log_batch_duplicates_flags_identical_rows(self, mock_logger):
+        """Lignes 100% identiques (toutes colonnes égales) -> message 'DOUBLONS IDENTIQUES'."""
+        detector = DuplicateDetector()
+        duplicates_groups = {
+            "id=1": [
+                {"id": 1, "name": "A", "_batch_index": 0, "_pk_values": {"id": "1"}},
+                {"id": 1, "name": "A", "_batch_index": 1, "_pk_values": {"id": "1"}},
+            ]
+        }
+
+        detector.log_batch_duplicates("test_table", ["id", "name"], ["id"], duplicates_groups)
+
+        messages = [str(c.args[0]) for c in mock_logger.error.call_args_list]
+        assert any('DOUBLONS IDENTIQUES' in m for m in messages)
+
+    @patch('common.application.duplicate_detector.logger')
     def test_log_api_duplicates_logs_details(self, mock_logger):
         """Test que log_api_duplicates log les détails."""
         detector = DuplicateDetector()
@@ -514,6 +576,19 @@ class TestLogMethods:
         )
 
         assert mock_logger.error.called
+
+    @patch('common.application.duplicate_detector.logger')
+    def test_log_conflict_details_flags_identical_rows(self, mock_logger):
+        """existing_row == new_row sur toutes les colonnes -> message 'IDENTIQUES'."""
+        detector = DuplicateDetector()
+        row = {"id": 1, "name": "Same"}
+
+        detector.log_conflict_details(
+            "test_table", ["id", "name"], ["id"], row, dict(row), {"id": "1"},
+        )
+
+        messages = [str(c.args[0]) for c in mock_logger.error.call_args_list]
+        assert any('IDENTIQUES' in m for m in messages)
 
     @patch('common.application.duplicate_detector.logger')
     def test_log_conflict_details_handles_none_rows(self, mock_logger):

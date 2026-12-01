@@ -1,7 +1,7 @@
 """Tests unitaires pour identifier_qualifier — SchemaQualifier."""
 from psycopg2 import sql
 
-from common.infrastructure.database.identifier_qualifier import SchemaQualifier
+from common.infrastructure.database.identifier_qualifier import SchemaQualifier, is_safe_identifier
 
 
 class TestSchemaQualifierQualify:
@@ -64,3 +64,23 @@ class TestSchemaQualifierSetter:
         q = SchemaQualifier('splus_blue')
         q.target_schema = None
         assert q.qualify('csks') == 'csks'
+
+
+class TestSchemaQualifierRepr:
+    def test_repr_shows_target_schema(self):
+        q = SchemaQualifier('splus_blue')
+        assert repr(q) == "SchemaQualifier(target_schema='splus_blue')"
+
+
+class TestIsSafeIdentifier:
+    def test_valid_identifier_is_safe(self):
+        assert is_safe_identifier('csks') is True
+
+    def test_qualified_name_is_not_safe(self):
+        assert is_safe_identifier('schema.csks') is False
+
+    def test_sql_injection_attempt_is_not_safe(self):
+        assert is_safe_identifier('csks; DROP TABLE users') is False
+
+    def test_leading_digit_is_not_safe(self):
+        assert is_safe_identifier('1csks') is False

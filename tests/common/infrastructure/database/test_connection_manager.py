@@ -208,3 +208,20 @@ class TestHookSetter:
         new_hook = MagicMock()
         manager.hook = new_hook  # should not raise
         assert manager._hook is new_hook
+
+    def test_hook_getter_returns_underlying_hook(self):
+        manager, hook = _make_manager()
+        assert manager.hook is hook
+
+
+class TestRepr:
+
+    def test_repr_shows_connected_status(self):
+        conn = _make_mock_conn(closed=False)
+        manager, _ = _make_manager()
+        manager._conn = conn
+        assert repr(manager) == 'PostgresConnectionManager(status=connected)'
+
+    def test_repr_shows_disconnected_status(self):
+        manager, _ = _make_manager()
+        assert repr(manager) == 'PostgresConnectionManager(status=disconnected)'

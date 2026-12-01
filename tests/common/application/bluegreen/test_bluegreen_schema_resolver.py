@@ -120,3 +120,20 @@ class TestBlueGreenSchemaResolverConsistency:
 
         result = resolver.get_active_schema()
         assert result == "splus_blue"
+
+    def test_vs_property_imports_and_instantiates_real_view_switcher_when_none(self):
+        """._vs exécute réellement l'import tardif + instanciation (pas de contournement manuel)."""
+        from unittest.mock import patch
+
+        from common.application.bluegreen.bluegreen_schema_resolver import BlueGreenSchemaResolver
+
+        resolver = BlueGreenSchemaResolver(view_switcher=None)
+
+        with patch('common.application.bluegreen.view_switcher.ViewSwitcher') as MockViewSwitcher:
+            vs_instance = resolver._vs
+
+        MockViewSwitcher.assert_called_once()
+        assert vs_instance is MockViewSwitcher.return_value
+        assert resolver._view_switcher is vs_instance
+        # Deuxième accès : pas de nouvelle instanciation (mise en cache).
+        assert resolver._vs is vs_instance

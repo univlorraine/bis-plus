@@ -272,6 +272,54 @@ class TestSchemaSynchronizerSyncSchemas:
         assert result['status'] == 'success'
         assert result['tables_synced'] == 0
 
+    @patch('common.application.bluegreen.schema_synchronizer.BlueGreenManager')
+    @patch('common.application.bluegreen.schema_synchronizer.create_postgres_hook')
+    def test_sync_schemas_all_failed_is_error_status(self, mock_create_hook, mock_bg_manager):
+        """Statut 'error' (pas 'partial') si AUCUNE table ne réussit."""
+        mock_conn = MagicMock()
+        mock_cursor = MagicMock()
+        mock_cursor.execute.side_effect = Exception("SQL Error")
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_postgres_hook.get_records.return_value = [('csks',)]
+        mock_postgres_hook.get_first.return_value = (True,)
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.schema_synchronizer import SchemaSynchronizer
+
+        sync = SchemaSynchronizer()
+        result = sync.sync_schemas('splus_blue', 'splus_green')
+
+        assert result['status'] == 'error'
+        assert result['tables_synced'] == 0
+        assert result['tables_failed'] == 1
+
+    @patch('common.application.bluegreen.schema_synchronizer.BlueGreenManager')
+    @patch('common.application.bluegreen.schema_synchronizer.create_postgres_hook')
+    def test_sync_schemas_counts_skipped_tables(self, mock_create_hook, mock_bg_manager):
+        """Une table absente du schéma source (status='skipped') est comptée à part
+        (ni synced, ni failed)."""
+        mock_conn = MagicMock()
+        mock_conn.cursor.return_value = MagicMock()
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_postgres_hook.get_records.return_value = [('csks',)]
+        mock_postgres_hook.get_first.return_value = (False,)  # table source absente
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.schema_synchronizer import SchemaSynchronizer
+
+        sync = SchemaSynchronizer()
+        result = sync.sync_schemas('splus_blue', 'splus_green')
+
+        assert result['status'] == 'success'  # aucune erreur, juste rien à faire
+        assert result['tables_synced'] == 0
+        assert result['tables_failed'] == 0
+        assert result['tables_skipped'] == 1
+
 
 class TestSchemaSynchronizerActiveToTarget:
     """Tests pour sync_active_to_target"""

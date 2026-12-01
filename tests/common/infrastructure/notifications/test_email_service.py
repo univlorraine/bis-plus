@@ -139,6 +139,37 @@ class TestEmailService:
         mock_server.sendmail.assert_called_once()
 
     @patch('common.infrastructure.notifications.email_service.smtplib.SMTP')
+    def test_send_uses_tls_and_authenticates_when_configured(self, mock_smtp):
+        """use_tls=True -> starttls() ; username/password renseignés -> login()."""
+        from common.infrastructure.notifications.email_service import Email, EmailConfig, EmailService
+
+        config = EmailConfig(
+            host='smtp.example.com', port=587, from_email='a@example.com',
+            use_tls=True, username='user', password='pw',
+        )
+        mock_server = MagicMock()
+        mock_smtp.return_value.__enter__.return_value = mock_server
+        service = EmailService(config=config)
+
+        service.send(Email(to=['user@example.com'], subject='T', html_content='<p>x</p>'))
+
+        mock_server.starttls.assert_called_once()
+        mock_server.login.assert_called_once_with('user', 'pw')
+
+    @patch('common.infrastructure.notifications.email_service.smtplib.SMTP')
+    def test_send_skips_login_without_credentials(self, mock_smtp):
+        from common.infrastructure.notifications.email_service import Email, EmailConfig, EmailService
+
+        config = EmailConfig(host='smtp.example.com', port=25, from_email='a@example.com')
+        mock_server = MagicMock()
+        mock_smtp.return_value.__enter__.return_value = mock_server
+        service = EmailService(config=config)
+
+        service.send(Email(to=['user@example.com'], subject='T', html_content='<p>x</p>'))
+
+        mock_server.login.assert_not_called()
+
+    @patch('common.infrastructure.notifications.email_service.smtplib.SMTP')
     @patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
     def test_send_failure(self, mock_varmgr, mock_smtp):
         """Envoi echoue retourne False"""

@@ -71,6 +71,12 @@ class TestErrorCategory:
         error = ValueError("Some random error")
         assert service.categorize_error(error) == ErrorCategory.UNKNOWN
 
+    def test_categorize_generic_request_exception_as_connection(self):
+        """Une RequestException générique (ni Timeout/ConnectionError/HTTPError) -> CONNECTION"""
+        service = RetryService()
+        error = requests.exceptions.ChunkedEncodingError("stream broken")
+        assert service.categorize_error(error) == ErrorCategory.CONNECTION
+
     def test_categorize_status_code_directly(self):
         """Test de la catégorisation directe par code HTTP"""
         service = RetryService()
@@ -330,6 +336,38 @@ class TestRetryService:
         assert info['category'] == 'rate_limited'
         assert info['max_retries'] >= 3
         assert 'recommendation' in info
+
+
+class TestExecuteWithRetryHttp:
+    """Tests pour execute_with_retry_http (wrapper raise_for_status)."""
+
+    def test_returns_response_on_success(self):
+        service = RetryService()
+        response = Mock()
+        response.raise_for_status = Mock()
+
+        result = service.execute_with_retry_http(lambda: response)
+
+        assert result.success is True
+        assert result.result is response
+        response.raise_for_status.assert_called_once()
+
+    @patch('common.application.retry_service.time.sleep')
+    def test_raise_for_status_failure_is_categorized_and_retried(self, mock_sleep):
+        service = RetryService()
+        bad_response = Mock()
+        bad_response.status_code = 503
+        bad_response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=bad_response)
+        good_response = Mock()
+        good_response.raise_for_status = Mock()
+
+        operation = Mock(side_effect=[bad_response, good_response])
+
+        result = service.execute_with_retry_http(operation)
+
+        assert result.success is True
+        assert result.result is good_response
+        assert operation.call_count == 2
 
 
 class TestRetryResult:

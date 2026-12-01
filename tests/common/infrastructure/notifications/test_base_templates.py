@@ -25,6 +25,21 @@ class TestBuildInfoGrid:
         assert BaseTemplates.build_info_grid([]) == ''
 
 
+class TestEscapeHtml:
+    """Tests pour BaseTemplates.escape_html()."""
+
+    def test_empty_string_returns_empty_string(self):
+        assert BaseTemplates.escape_html('') == ''
+
+    def test_none_returns_empty_string(self):
+        assert BaseTemplates.escape_html(None) == ''
+
+    def test_escapes_dangerous_characters(self):
+        result = BaseTemplates.escape_html('<script>alert("x")</script>')
+        assert '<script>' not in result
+        assert '&lt;script&gt;' in result
+
+
 class TestHeaderColor:
     """Tests pour BaseTemplates.header_color()."""
 
