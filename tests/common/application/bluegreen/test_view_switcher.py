@@ -638,3 +638,247 @@ class TestViewSwitcherCurrentTarget:
         result = switcher.get_current_target_schema()
 
         assert result is None
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_get_current_target_schema_unrecognized_definition(self, mock_create_hook):
+        """view_definition ne contenant ni splus_blue ni splus_green -> None (garde défensive)"""
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_first.return_value = ("SELECT * FROM something_else",)
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher()
+        result = switcher.get_current_target_schema()
+
+        assert result is None
+
+
+class TestViewSwitcherDropView:
+    """Tests pour drop_view."""
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_drop_view_success(self, mock_create_hook):
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher()
+        result = switcher.drop_view('csks')
+
+        assert result is True
+        mock_cursor.execute.assert_called_once()
+        mock_conn.commit.assert_called_once()
+        mock_cursor.close.assert_called_once()
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_drop_view_without_commit(self, mock_create_hook):
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher()
+        result = switcher.drop_view('csks', commit=False)
+
+        assert result is True
+        mock_conn.commit.assert_not_called()
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_drop_view_error_rolls_back(self, mock_create_hook):
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_cursor.execute.side_effect = Exception("boom")
+        mock_conn.cursor.return_value = mock_cursor
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher()
+        result = switcher.drop_view('csks')
+
+        assert result is False
+        mock_conn.rollback.assert_called_once()
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_drop_view_error_without_commit_does_not_rollback(self, mock_create_hook):
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_cursor.execute.side_effect = Exception("boom")
+        mock_conn.cursor.return_value = mock_cursor
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher()
+        result = switcher.drop_view('csks', commit=False)
+
+        assert result is False
+        mock_conn.rollback.assert_not_called()
+
+
+class TestViewSwitcherCreateViewError:
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_create_view_error_rolls_back_when_commit_true(self, mock_create_hook):
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_cursor.execute.side_effect = [None, Exception("boom")]
+        mock_conn.cursor.return_value = mock_cursor
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_postgres_hook.get_records.return_value = [('bukrs',)]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher()
+        result = switcher.create_view_for_table('csks', 'splus_blue')
+
+        assert result is False
+        mock_conn.rollback.assert_called_once()
+
+
+class TestViewSwitcherRefreshCustomViewsErrors:
+    def test_raises_on_invalid_target_schema(self):
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(postgres_hook=MagicMock())
+
+        with pytest.raises(ValueError, match="Schéma invalide"):
+            switcher.refresh_custom_views('splus_evil')
+
+    def test_raises_when_custom_views_dir_missing(self):
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(postgres_hook=MagicMock(), custom_views_dir=_NO_CUSTOM_VIEWS)
+
+        with pytest.raises(FileNotFoundError, match="introuvable"):
+            switcher.refresh_custom_views('splus_blue')
+
+
+class TestViewSwitcherVerifyScope:
+    """Tests pour les branches 'hors périmètre' et 'exclue' de verify_views_point_to."""
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_view_outside_managed_scope_is_ignored(self, mock_create_hook):
+        mock_postgres_hook = MagicMock()
+        # Vue retournée par information_schema.views : 'login' (hors périmètre), 'csks' (dans le périmètre)
+        mock_postgres_hook.get_records.side_effect = [
+            [('csks',)],  # _get_managed_view_names -> list_tables
+            [('login', 'SELECT * FROM splus_blue.login'), ('csks', 'SELECT * FROM splus_blue.csks')],
+        ]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=_NO_CUSTOM_VIEWS)
+        result = switcher.verify_views_point_to('splus_blue')
+
+        assert result is True
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_previously_failed_custom_view_is_excluded(self, mock_create_hook):
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_records.side_effect = [
+            [('csks',)],  # périmètre géré
+            [('csks', 'SELECT * FROM splus_green.csks')],  # vue csks pointe vers le MAUVAIS schéma
+        ]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=_NO_CUSTOM_VIEWS)
+        switcher._failed_custom_views = {'csks'}  # exclue car échec connu (best-effort)
+
+        result = switcher.verify_views_point_to('splus_blue')
+
+        assert result is True  # sinon ce serait False (mauvais schéma)
+
+
+class TestViewSwitcherCustomViewFailureTracking:
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_failed_custom_view_name_is_tracked(self, mock_create_hook, tmp_path):
+        """Une vue custom qui échoue à l'exécution (pas au contrôle vue-de-vue) est
+        tout de même identifiée par nom pour être exclue de verify_views_point_to."""
+        sql_file = tmp_path / "01_custom.sql"
+        sql_file.write_text(
+            "CREATE VIEW splus.custom_v AS SELECT id FROM {target_schema}.csks;",
+            encoding="utf-8",
+        )
+
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_cursor.execute.side_effect = [None, None, Exception("permission denied")]
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_postgres_hook.get_records.side_effect = [
+            [('csks',)],
+            [('csks', 'bukrs')],
+            [('csks',)],  # périmètre géré (list_tables, appelé par _get_managed_view_names)
+        ]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=tmp_path)
+        result = switcher.switch_views_to_schema('splus_green')
+
+        assert result is True
+        assert 'custom_v' in switcher._failed_custom_views
+
+
+class TestViewSwitcherGetAllViewColumnsEmpty:
+    def test_empty_table_list_returns_empty_dict(self):
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(postgres_hook=MagicMock())
+
+        assert switcher._get_all_view_columns([], 'splus_blue') == {}
+
+
+class TestViewSwitcherMissingColumnsWarning:
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_logs_warning_when_one_table_has_no_columns(self, mock_create_hook):
+        """Une table du switch sans colonnes retournées -> fallback SELECT * avec warning,
+        les autres tables ne sont pas affectées."""
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_postgres_hook.get_records.side_effect = [
+            [('csks',), ('empty_table',)],
+            [('csks', 'bukrs')],  # 'empty_table' absente -> columns_dict.get() -> []
+        ]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=_NO_CUSTOM_VIEWS)
+        result = switcher.switch_views_to_schema('splus_green')
+
+        assert result is True
+        assert mock_cursor.execute.call_count == 4  # 2 tables x (DROP + CREATE)

@@ -454,3 +454,257 @@ class TestBlueGreenManagerOfflineRename:
         """La constante OFFLINE_SUFFIX est bien définie"""
         from common.application.bluegreen.bluegreen_manager import BlueGreenManager
         assert BlueGreenManager.OFFLINE_SUFFIX == "_offline"
+
+
+class TestBlueGreenManagerHookLazyInit:
+    """Tests pour la propriété _hook (lazy, pas injectée)."""
+
+    @patch('common.infrastructure.database.hooks.create_postgres_hook')
+    def test_lazily_creates_postgres_hook_when_not_injected(self, mock_create_hook):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager
+
+        mock_create_hook.return_value = MagicMock()
+        manager = BlueGreenManager()
+
+        hook = manager._hook
+
+        mock_create_hook.assert_called_once_with(schema='public')
+        assert hook is mock_create_hook.return_value
+        # Deuxième accès : pas de nouvelle instanciation (mise en cache).
+        assert manager._hook is hook
+        assert mock_create_hook.call_count == 1
+
+
+class TestBlueGreenManagerStateCacheInternals:
+    """Tests pour _load_state/_save_state (sans cache) et _get_active_schema_from_views."""
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_load_state_bypasses_cache(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(last_import_schema="green")
+
+        manager = BlueGreenManager()
+        state = manager._load_state()
+
+        assert state.last_import_schema == "green"
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_save_state_updates_cache_on_success(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.save_bluegreen_state.return_value = True
+
+        manager = BlueGreenManager()
+        new_state = BlueGreenState(last_import_schema="blue")
+        result = manager._save_state(new_state)
+
+        assert result is True
+        assert manager._state is new_state
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_save_state_does_not_update_cache_on_failure(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.save_bluegreen_state.return_value = False
+
+        manager = BlueGreenManager()
+        result = manager._save_state(BlueGreenState())
+
+        assert result is False
+        assert manager._state is None
+
+    def test_get_active_schema_from_views_delegates_to_resolver(self):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager
+
+        manager = BlueGreenManager()
+        mock_vs = MagicMock()
+        mock_vs.get_current_target_schema.return_value = "splus_blue"
+        manager._view_switcher = mock_vs
+
+        assert manager._get_active_schema_from_views() == "splus_blue"
+
+
+class TestBlueGreenManagerMisc:
+    """Tests pour is_import_in_progress, reset_state et get_lock_info."""
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_is_import_in_progress_true(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(import_in_progress=True)
+
+        manager = BlueGreenManager()
+        assert manager.is_import_in_progress() is True
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_reset_state_saves_default_state(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.save_bluegreen_state.return_value = True
+
+        manager = BlueGreenManager()
+        result = manager.reset_state()
+
+        assert result is True
+        mock_admin.save_bluegreen_state.assert_called_once()
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_get_lock_info_none_when_no_import_in_progress(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(import_in_progress=False)
+
+        manager = BlueGreenManager()
+        assert manager.get_lock_info() is None
+
+    @patch('common.application.bluegreen.bluegreen_lock_manager.AdminStateManager')
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_get_lock_info_returns_details_when_locked(self, mock_admin_cls, mock_admin_lock_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin_lock_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(
+            import_in_progress=True, import_started_at="2026-01-01T00:00:00",
+            import_correlation_id="run-42",
+        )
+
+        manager = BlueGreenManager()
+        mock_vs = MagicMock()
+        mock_vs.get_current_target_schema.return_value = "splus_blue"
+        manager._view_switcher = mock_vs
+
+        info = manager.get_lock_info()
+
+        assert info['import_in_progress'] is True
+        assert info['import_correlation_id'] == 'run-42'
+        assert info['target_schema'] == 'splus_green'
+        assert 'is_stale' in info
+
+
+class TestBlueGreenManagerLocking:
+    """Tests pour release_import_lock, _release_lock_with_schema, _is_lock_stale, _force_release_lock."""
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_release_import_lock_noop_when_nothing_in_progress(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(import_in_progress=False)
+
+        manager = BlueGreenManager()
+        assert manager.release_import_lock() is True
+
+    @patch('common.application.bluegreen.bluegreen_lock_manager.AdminStateManager')
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_release_import_lock_marks_completed_by_default(self, mock_admin_cls, mock_admin_lock_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin_lock_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(import_in_progress=True)
+        mock_admin.release_import_lock.return_value = True
+
+        manager = BlueGreenManager()
+        mock_vs = MagicMock()
+        mock_vs.get_current_target_schema.return_value = "splus_blue"
+        manager._view_switcher = mock_vs
+
+        result = manager.release_import_lock(mark_completed=True)
+
+        assert result is True
+        mock_admin.release_import_lock.assert_called_once_with('green')
+
+    @patch('common.application.bluegreen.bluegreen_lock_manager.AdminStateManager')
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_release_import_lock_without_marking_completed(self, mock_admin_cls, mock_admin_lock_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin_lock_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(import_in_progress=True)
+        mock_admin.release_import_lock.return_value = True
+
+        manager = BlueGreenManager()
+        result = manager.release_import_lock(mark_completed=False)
+
+        assert result is True
+        mock_admin.release_import_lock.assert_called_once_with('')
+
+    @patch('common.application.bluegreen.bluegreen_lock_manager.AdminStateManager')
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_release_lock_with_schema_explicit(self, mock_admin_cls, mock_admin_lock_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin_lock_cls.return_value = mock_admin
+        mock_admin.get_bluegreen_state.return_value = BlueGreenState(import_in_progress=True)
+        mock_admin.release_import_lock.return_value = True
+
+        manager = BlueGreenManager()
+        result = manager._release_lock_with_schema('green')
+
+        assert result is True
+        mock_admin.release_import_lock.assert_called_once_with('green')
+
+    @patch('common.application.bluegreen.bluegreen_state_manager.AdminStateManager')
+    def test_is_lock_stale_delegates_to_lock_manager(self, mock_admin_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager, BlueGreenState
+        from datetime import datetime, timedelta
+
+        mock_admin_cls.return_value = MagicMock()
+        manager = BlueGreenManager()
+        old_state = BlueGreenState(
+            import_in_progress=True,
+            import_started_at=(datetime.now() - timedelta(hours=10)).isoformat(),
+        )
+
+        assert manager._is_lock_stale(old_state) is True
+
+    @patch('common.application.bluegreen.bluegreen_lock_manager.AdminStateManager')
+    def test_force_release_lock_invalidates_cache_on_success(self, mock_admin_lock_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager
+
+        mock_admin = MagicMock()
+        mock_admin_lock_cls.return_value = mock_admin
+        mock_admin.force_release_lock.return_value = True
+
+        manager = BlueGreenManager()
+        manager._state = "stale-cache-marker"
+        result = manager._force_release_lock()
+
+        assert result is True
+        assert manager._state is None
+
+    @patch('common.application.bluegreen.bluegreen_lock_manager.AdminStateManager')
+    def test_force_release_lock_keeps_cache_on_failure(self, mock_admin_lock_cls):
+        from common.application.bluegreen.bluegreen_manager import BlueGreenManager
+
+        mock_admin = MagicMock()
+        mock_admin_lock_cls.return_value = mock_admin
+        mock_admin.force_release_lock.return_value = False
+
+        manager = BlueGreenManager()
+        manager._state = "stale-cache-marker"
+        result = manager._force_release_lock()
+
+        assert result is False
+        assert manager._state == "stale-cache-marker"
