@@ -1,4 +1,4 @@
-FROM apache/airflow:slim-3.2.2
+FROM apache/airflow:slim-3.4.0
 
 USER root
 RUN apt-get update \
