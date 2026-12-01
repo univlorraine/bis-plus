@@ -90,3 +90,54 @@ class TestDagFailureRollback:
         dag_failure_rollback(make_context())
 
         MockNS.assert_not_called()
+
+    @patch('airflow.models.dagrun.DagRunTriggeredByType')
+    @patch('airflow.api.common.trigger_dag.trigger_dag')
+    @patch('common.application.bluegreen.bluegreen_manager.BlueGreenManager')
+    def test_triggers_sync_schemas_dag(self, MockBGM, mock_trigger_dag, MockTriggeredBy):
+        """amue_sync_schemas est déclenché après le rollback, avec un run_id dérivé de l'heure courante."""
+        from amue.infrastructure.bluegreen_callbacks import dag_failure_rollback
+
+        MockBGM.return_value.is_import_in_progress.return_value = False
+
+        dag_failure_rollback(make_context())
+
+        mock_trigger_dag.assert_called_once()
+        call_kwargs = mock_trigger_dag.call_args.kwargs
+        assert call_kwargs['dag_id'] == 'amue_sync_schemas'
+        assert call_kwargs['run_id'].startswith('failure_cleanup_')
+
+    @patch('airflow.api.common.trigger_dag.trigger_dag')
+    @patch('common.application.bluegreen.bluegreen_manager.BlueGreenManager')
+    def test_does_not_raise_when_trigger_dag_fails(self, MockBGM, mock_trigger_dag):
+        """Une exception au déclenchement de amue_sync_schemas est swallowée (loggée en warning)."""
+        from amue.infrastructure.bluegreen_callbacks import dag_failure_rollback
+
+        MockBGM.return_value.is_import_in_progress.return_value = False
+        mock_trigger_dag.side_effect = Exception("DAG déjà en cours")
+
+        # Ne doit pas lever
+        dag_failure_rollback(make_context())
+
+    @patch('airflow.api.common.trigger_dag.trigger_dag')
+    @patch('common.application.bluegreen.bluegreen_manager.BlueGreenManager')
+    def test_still_triggers_sync_when_schema_rename_fails(self, MockBGM, mock_trigger_dag):
+        """Le déclenchement de amue_sync_schemas est tenté même si le rollback blue/green a échoué."""
+        from amue.infrastructure.bluegreen_callbacks import dag_failure_rollback
+
+        MockBGM.return_value.is_import_in_progress.side_effect = Exception("BDD down")
+
+        dag_failure_rollback(make_context())
+
+        mock_trigger_dag.assert_called_once()
+
+    @patch('common.application.bluegreen.bluegreen_manager.BlueGreenManager')
+    def test_logs_when_schema_already_offline(self, MockBGM):
+        """rename_schema_to_offline() retournant False (schéma introuvable/déjà offline) ne lève pas."""
+        from amue.infrastructure.bluegreen_callbacks import dag_failure_rollback
+
+        MockBGM.return_value.is_import_in_progress.return_value = False
+        MockBGM.return_value.rename_schema_to_offline.return_value = False
+
+        # Ne doit pas lever
+        dag_failure_rollback(make_context())
