@@ -100,7 +100,7 @@ class BaseNotificationService:
             error_type = data.get('error_type', 'UnknownError')
             error_traceback = None
 
-        execution_date = self._format_date(data.get('execution_date'))
+        execution_date = self._format_date(self._resolve_execution_date(data))
 
         return {
             'title': f"Erreur Import {self.SYSTEM_NAME}",
@@ -118,7 +118,7 @@ class BaseNotificationService:
     def _build_success_context(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Construit le contexte pour le template de succes."""
         dag_id = data.get('dag_id', self.DEFAULT_DAG_ID)
-        execution_date = self._format_date(data.get('execution_date'))
+        execution_date = self._format_date(self._resolve_execution_date(data))
         duration = data.get('duration', 'N/A')
         tables_imported = data.get('tables_imported', [])
 
@@ -144,6 +144,21 @@ class BaseNotificationService:
     def _extra_success_fields(self, data: Dict[str, Any], tables: list) -> Dict[str, Any]:
         """Champs supplémentaires pour le contexte de succes. Surcharger si besoin."""
         return {}
+
+    @staticmethod
+    def _resolve_execution_date(data: Dict[str, Any]) -> Any:
+        """
+        Date d'exécution du DAG run à afficher dans l'email.
+
+        Les rapports internes (report_generator, send_sync_report, ...) la
+        posent explicitement sous 'execution_date' (souvent l'heure courante
+        de génération du rapport). Un callback Airflow (on_failure_callback)
+        transmet en revanche le contexte réel, où cette clé n'existe plus
+        depuis Airflow 3.0 — renommée 'logical_date' (migration DB
+        0032_3_0_0_rename_execution_date_to_logical_date_and_nullable) :
+        on la retrouve alors via 'logical_date'.
+        """
+        return data.get('execution_date') or data.get('logical_date')
 
     @staticmethod
     def _format_date(value: Any) -> str:
@@ -188,7 +203,7 @@ class BaseNotificationService:
 
         context = {
             'title': data.get('title', f"Synchronisation {self.SYSTEM_NAME} Réussie"),
-            'subtitle': self._format_date(data.get('execution_date')),
+            'subtitle': self._format_date(self._resolve_execution_date(data)),
             'dag_id': data.get('dag_id', self.DEFAULT_DAG_ID),
             'source': source,
             'target': target,
@@ -263,7 +278,7 @@ class BaseNotificationService:
         ko_label = f" — {ko} erreur(s)" if ko > 0 else ''
         context = {
             'title': data.get('title', f"Rafraîchissement Vues {self.SYSTEM_NAME}{ko_label}"),
-            'subtitle': self._format_date(data.get('execution_date')),
+            'subtitle': self._format_date(self._resolve_execution_date(data)),
             'dag_id': data.get('dag_id', self.DEFAULT_DAG_ID),
             'target_schema': target_schema,
             'ok': ok,
@@ -395,7 +410,7 @@ class BaseNotificationService:
 
         context = {
             'title': data.get('title', f"Import {self.SYSTEM_NAME} — {ko} vue(s) custom en échec"),
-            'subtitle': self._format_date(data.get('execution_date')),
+            'subtitle': self._format_date(self._resolve_execution_date(data)),
             'dag_id': data.get('dag_id', self.DEFAULT_DAG_ID),
             'target_schema': target_schema,
             'ko': ko,
