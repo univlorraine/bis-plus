@@ -15,6 +15,13 @@ chaque process (apiserver, scheduler, dag-processor, triggerer).
 """
 import logging
 
+import structlog
+
+from common.infrastructure.observability.logging_context import (
+    CorrelationIdFilter,
+    get_correlation_id,
+)
+
 _SUPPRESSED_SUBSTRINGS = (
     "Plugin 'kafka_event_producer' already registered",
     "Failed to load 1 plugin file(s): ['kafka_event_producer']",
@@ -56,13 +63,6 @@ logging.getLogger("airflow.plugins_manager").addFilter(_SuppressKafkaPluginDoubl
 # logging.Handler.handle au niveau classe s'applique à tout handler créé
 # ensuite, quel que soit le moment de sa création.
 # ─────────────────────────────────────────────────────────────────────────────
-import structlog
-
-from common.infrastructure.observability.logging_context import (
-    CorrelationIdFilter,
-    get_correlation_id,
-)
-
 logging.getLogger().addFilter(CorrelationIdFilter())
 
 _original_handler_handle = logging.Handler.handle
