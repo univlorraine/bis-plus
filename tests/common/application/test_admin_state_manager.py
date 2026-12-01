@@ -241,3 +241,170 @@ class TestAdminStateManagerImportLock:
 
         assert result is True
         cursor.execute.assert_called_once()
+
+    def test_force_release_lock_reraises_on_db_error(self):
+        """force_release_lock relance l'exception (le verrou reste potentiellement actif)."""
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        with pytest.raises(Exception, match="DB error"):
+            manager.force_release_lock()
+
+
+class TestAdminStateManagerTimestampsErrorsSilent:
+    """Tests pour les branches except silencieuses des setters de timestamps."""
+
+    def test_set_last_finish_timestamp_error_is_silent(self):
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        # Ne doit pas lever
+        manager.set_last_finish_timestamp('2026-02-17T10:18:22+00:00')
+
+    def test_get_last_successful_run_error_returns_none(self):
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        assert manager.get_last_successful_run() is None
+
+    def test_set_last_successful_run_error_is_silent(self):
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        # Ne doit pas lever
+        manager.set_last_successful_run('2026-02-17T10:18:22+00:00')
+
+
+class TestAdminStateManagerBlueGreenState:
+    """Tests pour get_bluegreen_state / save_bluegreen_state."""
+
+    def test_get_bluegreen_state_returns_populated_state(self):
+        manager, _, cursor = make_manager()
+        cursor.fetchone.return_value = (
+            'green', '2026-01-01T00:00:00', '2026-01-02T00:00:00',
+            True, '2026-01-03T00:00:00', 'run-42',
+        )
+
+        state = manager.get_bluegreen_state()
+
+        assert state.last_import_schema == 'green'
+        assert state.last_switch_timestamp == '2026-01-01T00:00:00'
+        assert state.last_sync_timestamp == '2026-01-02T00:00:00'
+        assert state.import_in_progress is True
+        assert state.import_started_at == '2026-01-03T00:00:00'
+        assert state.import_correlation_id == 'run-42'
+
+    def test_get_bluegreen_state_defaults_none_fields_to_empty_string(self):
+        manager, _, cursor = make_manager()
+        cursor.fetchone.return_value = (None, None, None, False, None, None)
+
+        state = manager.get_bluegreen_state()
+
+        assert state.last_import_schema == ''
+        assert state.last_switch_timestamp == ''
+        assert state.import_correlation_id == ''
+
+    def test_get_bluegreen_state_returns_default_when_no_row(self):
+        manager, _, cursor = make_manager()
+        cursor.fetchone.return_value = None
+
+        state = manager.get_bluegreen_state()
+
+        assert state.last_import_schema == ''
+        assert state.import_in_progress is False
+
+    def test_get_bluegreen_state_returns_default_on_db_error(self):
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        state = manager.get_bluegreen_state()
+
+        assert state.import_in_progress is False
+        assert state.last_import_schema == ''
+
+    def test_save_bluegreen_state_success(self):
+        from common.domain.state_types import BlueGreenState
+        manager, _, cursor = make_manager()
+        state = BlueGreenState(
+            last_import_schema='green', last_switch_timestamp='2026-01-01T00:00:00',
+            last_sync_timestamp='', import_in_progress=True,
+            import_started_at='2026-01-02T00:00:00', import_correlation_id='run-1',
+        )
+
+        result = manager.save_bluegreen_state(state)
+
+        assert result is True
+        cursor.execute.assert_called_once()
+        params = cursor.execute.call_args[0][1]
+        assert params[0] == 'green'
+        assert params[2] is None  # last_sync_timestamp vide -> None
+        assert params[3] is True
+
+    def test_save_bluegreen_state_returns_false_on_db_error(self):
+        from common.domain.state_types import BlueGreenState
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        result = manager.save_bluegreen_state(BlueGreenState())
+
+        assert result is False
+
+
+class TestAdminStateManagerSwitchAndSync:
+    """Tests pour mark_switch_completed, update_import_timestamps, mark_sync_completed."""
+
+    def test_mark_switch_completed_success(self):
+        manager, _, cursor = make_manager()
+
+        result = manager.mark_switch_completed('green')
+
+        assert result is True
+        cursor.execute.assert_called_once()
+        params = cursor.execute.call_args[0][1]
+        assert params[0] == 'green'
+
+    def test_mark_switch_completed_returns_false_on_db_error(self):
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        result = manager.mark_switch_completed('green')
+
+        assert result is False
+
+    def test_update_import_timestamps_passes_all_values(self):
+        manager, _, cursor = make_manager()
+
+        manager.update_import_timestamps(
+            finish_timestamp='2026-01-01T00:00:00',
+            report_start='2026-01-02T00:00:00',
+            last_successful_run='2026-01-03T00:00:00',
+        )
+
+        cursor.execute.assert_called_once()
+        params = cursor.execute.call_args[0][1]
+        assert params[0] == '2026-01-01T00:00:00'
+        assert params[1] == '2026-01-02T00:00:00'
+        assert params[2] == '2026-01-03T00:00:00'
+
+    def test_update_import_timestamps_reraises_on_db_error(self):
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        with pytest.raises(Exception, match="DB error"):
+            manager.update_import_timestamps(finish_timestamp='2026-01-01T00:00:00')
+
+    def test_mark_sync_completed_success(self):
+        manager, _, cursor = make_manager()
+
+        result = manager.mark_sync_completed()
+
+        assert result is True
+        cursor.execute.assert_called_once()
+
+    def test_mark_sync_completed_returns_false_on_db_error(self):
+        manager, _, cursor = make_manager()
+        cursor.execute.side_effect = Exception("DB error")
+
+        result = manager.mark_sync_completed()
+
+        assert result is False
