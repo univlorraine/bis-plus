@@ -12,7 +12,15 @@ Le backend est déduit du champ `conn_type` de la connexion Airflow :
 - 'oracle' → backend Oracle
 - 'mssql' / 'mssqlplus' → backend SQL Server
 - 'odbc' → lit `extra.backend` ('oracle' ou 'mssql', défaut 'oracle' pour
-  rétro-compat avec l'ancienne connexion `oracle_data`)
+  rétro-compat avec l'ancienne connexion odbc sans ce champ)
+
+Attention : ceci ne concerne QUE le choix du backend Oracle/MSSQL quand
+`conn_type='odbc'`. Le `conn_id` recherché reste toujours `ecc_data`
+(paramètre par défaut de `ECCSourceHook.__init__`) — il n'y a aucun
+fallback vers l'ancien nom de connexion `oracle_data`. Une installation
+qui n'a créé que la connexion `oracle_data` provoquera une
+AirflowNotFoundException à l'exécution ; il faut créer/renommer la
+connexion en `ecc_data`.
 """
 import json
 import logging
