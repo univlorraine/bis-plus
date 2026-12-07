@@ -15,12 +15,11 @@ AMUEError (base)
 │   └── AMUEDatabaseError  # Erreur de base de données
 ├── AMUESchemaError        # Erreurs de structure/schéma
 │   ├── AMUETableNotFoundError    # Table non trouvée (AMUEError)
-│   └── AMUEStructureChangedError # Changement de structure détecté
+│   ├── AMUEStructureChangedError # Changement de structure détecté
+│   └── TableNotFoundError        # Table absente du statut API
 └── AMUEBlueGreenError     # Erreurs Blue/Green
     ├── ConcurrentImportError     # Import concurrent détecté
     └── ViewSwitchError           # Erreur lors du switch des vues
-
-TableNotFoundError(AirflowException)  # Table absente du statut API (Airflow-native)
 
 ================================================================================
 ORGANISATION DU PACKAGE

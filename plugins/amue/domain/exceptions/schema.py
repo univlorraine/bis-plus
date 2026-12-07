@@ -4,8 +4,6 @@ Exceptions de schéma/structure : AMUESchemaError, AMUETableNotFoundError,
 AMUEStructureChangedError, TableNotFoundError."""
 from typing import List, Optional
 
-from airflow.exceptions import AirflowException
-
 from common.domain.exceptions import SchemaError
 
 from amue.domain.exceptions.base import AMUEError
@@ -50,7 +48,7 @@ class AMUEStructureChangedError(AMUESchemaError):
         })
 
 
-class TableNotFoundError(AirflowException):
+class TableNotFoundError(AMUESchemaError):
     """
     Exception levée quand une table configurée n'est pas trouvée dans le statut API.
 
