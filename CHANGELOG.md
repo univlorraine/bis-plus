@@ -14,6 +14,7 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Couleurs d'email configurables par variable Airflow (`mail_color_{error,success,sync,rollback,warning}`), partagées AMUE/ECC.
 - Templates de mail migrés vers Jinja2, avec autoescape activé par défaut.
 - `is_safe_identifier()` ajoutée à `identifier_qualifier.py` : validation partagée des identifiants (table/colonne/PK) avant interpolation dans du DDL, utilisée par `AMUETableManager` et `ECCDataImporter`.
+- `./manage.sh validate-custom-views` : compile chaque vue custom (`scripts/sql/custom_views/*.sql`) contre le schéma actif sans rien appliquer (dry-run), via `ViewSwitcher.validate_custom_views()` — détecte la règle "pas de vue-de-vue" et les erreurs SQL réelles avant de déclencher `amue_refresh_views`.
 
 ### Changed
 

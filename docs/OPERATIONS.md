@@ -274,13 +274,23 @@ plus des vues "1 pour 1" sur les tables AMUE.
    > viole cette règle (sans l'exécuter) et le signale dans son rapport —
    > vous n'avez rien à vérifier manuellement avant de déclencher le DAG.
 
-2. **Appliquer la vue** :
+2. **Valider sans appliquer** (recommandé avant de committer le fichier) :
+
+   ```bash
+   ./manage.sh validate-custom-views
+   ```
+
+   Compile le fichier contre le schéma actif (`BEGIN; ...; ROLLBACK;` — rien n'est
+   écrit en base) : détecte à la fois la règle "pas de vue-de-vue" et les erreurs
+   SQL réelles (table/colonne manquante, syntaxe), avant même de déclencher le DAG.
+
+3. **Appliquer la vue** :
 
    ```bash
    ./manage.sh trigger amue_refresh_views
    ```
 
-3. **Vérifier** :
+4. **Vérifier** :
 
    ```bash
    ./manage.sh db-shell
@@ -305,13 +315,14 @@ Ainsi, chaque import principal réussi déclenchera automatiquement
 ### 3.5 Modifier une vue custom existante
 
 1. Éditez le fichier `scripts/sql/custom_views/<nom>.sql`.
-2. Déclenchez `amue_refresh_views` :
+2. Validez sans appliquer : `./manage.sh validate-custom-views`.
+3. Déclenchez `amue_refresh_views` :
 
    ```bash
    ./manage.sh trigger amue_refresh_views
    ```
 
-3. Vérifiez la nouvelle définition :
+4. Vérifiez la nouvelle définition :
 
    ```sql
    SELECT view_definition FROM information_schema.views

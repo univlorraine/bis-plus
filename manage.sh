@@ -168,6 +168,7 @@ Commandes disponibles:
     failed [limit]      Liste les tâches en échec récentes
     task-logs [dag] [task] [run]  Affiche les logs d'une tâche
     validate            Valide la syntaxe des DAGs
+    validate-custom-views  Compile les vues custom contre la BDD sans les appliquer (dry-run)
     lint                Analyse le code des DAGs
 
   AIRFLOW - RESSOURCES
@@ -2873,6 +2874,15 @@ cmd_validate() {
     "
 }
 
+cmd_validate_custom_views() {
+    log_info "Validation des vues custom (dry-run, rien n'est appliqué)..."
+    echo ""
+    local rc=0
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver \
+        python /opt/airflow/scripts/lib/validate_custom_views.py || rc=$?
+    return $rc
+}
+
 cmd_lint() {
     log_info "Analyse du code des DAGs..."
     echo ""
@@ -3028,6 +3038,7 @@ main() {
         failed)         cmd_failed "$@" ;;
         task-logs)      cmd_task_logs "$@" ;;
         validate)       cmd_validate "$@" ;;
+        validate-custom-views) cmd_validate_custom_views "$@" ;;
         lint)           cmd_lint "$@" ;;
 
         # Airflow - Ressources

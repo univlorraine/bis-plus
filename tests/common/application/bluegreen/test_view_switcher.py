@@ -841,6 +841,87 @@ class TestViewSwitcherRefreshCustomViewsErrors:
             switcher.refresh_custom_views('splus_blue')
 
 
+class TestViewSwitcherValidateCustomViews:
+    """Tests pour validate_custom_views() (dry-run : ./manage.sh validate-custom-views)."""
+
+    def test_raises_on_invalid_target_schema(self):
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(postgres_hook=MagicMock())
+
+        with pytest.raises(ValueError, match="Schéma invalide"):
+            switcher.validate_custom_views('splus_evil')
+
+    def test_raises_when_custom_views_dir_missing(self):
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(postgres_hook=MagicMock(), custom_views_dir=_NO_CUSTOM_VIEWS)
+
+        with pytest.raises(FileNotFoundError, match="introuvable"):
+            switcher.validate_custom_views('splus_blue')
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_successful_file_is_rolled_back_not_committed(self, mock_create_hook, tmp_path):
+        """Même un fichier valide ne doit jamais être committé en dry-run."""
+        sql_file = tmp_path / "01_good.sql"
+        sql_file.write_text(
+            "DROP VIEW IF EXISTS splus.v_good;\n"
+            "CREATE VIEW splus.v_good AS SELECT id FROM {target_schema}.csks;",
+            encoding="utf-8",
+        )
+
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_postgres_hook.get_records.return_value = [('csks',)]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=tmp_path)
+        result = switcher.validate_custom_views('splus_green')
+
+        assert result["ok"] == 1
+        assert result["ko"] == 0
+        assert mock_cursor.execute.call_count == 1
+        assert mock_conn.commit.call_count == 0
+        assert mock_conn.rollback.call_count == 1
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_view_of_view_rejected_without_executing(self, mock_create_hook, tmp_path):
+        """La règle 'pas de vue-de-vue' est détectée en dry-run, sans exécuter le fichier."""
+        bad_file = tmp_path / "01_bad.sql"
+        bad_file.write_text(
+            "DROP VIEW IF EXISTS splus.v_bad;\n"
+            "CREATE VIEW splus.v_bad AS SELECT * FROM splus.csks;",
+            encoding="utf-8",
+        )
+
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        # 'csks' est une table du schéma cible -> vue gérée par le switch
+        mock_postgres_hook.get_records.return_value = [('csks',)]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=tmp_path)
+        result = switcher.validate_custom_views('splus_green')
+
+        assert result["ko"] == 1
+        assert "vue-de-vue" in result["files_failed"][0]["error"]
+        assert mock_cursor.execute.call_count == 0
+
+
 class TestViewSwitcherVerifyScope:
     """Tests pour les branches 'hors périmètre' et 'exclue' de verify_views_point_to."""
 

@@ -32,6 +32,16 @@ CREATE VIEW splus.reporting_csks AS
     WHERE c.datbi > CURRENT_DATE;
 ```
 
+## Valider un fichier avant de le committer
+
+```bash
+./manage.sh validate-custom-views
+```
+
+Compile chaque fichier contre le schéma actif, sans rien appliquer (dry-run) :
+détecte la règle "pas de vues-de-vues" ci-dessus ainsi que les erreurs SQL réelles
+(table/colonne manquante, syntaxe).
+
 ## Anti-pattern à éviter
 
 ```sql

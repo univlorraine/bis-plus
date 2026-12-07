@@ -239,8 +239,56 @@ class ViewSwitcher:
             "files_failed": result["files_failed"],
         }
 
+    def validate_custom_views(self, target_schema: str) -> Dict:
+        """
+        Compile chaque vue custom contre target_schema sans rien appliquer (dry-run).
+
+        Mêmes contrôles que refresh_custom_views() (règle "pas de vue-de-vue" puis
+        exécution réelle du SQL pour détecter les erreurs de syntaxe/colonnes/tables
+        manquantes), mais toujours rollback — jamais de commit, même en cas de succès.
+        Utilisé par `./manage.sh validate-custom-views` pour valider un nouveau fichier
+        .sql avant de le committer, sans attendre le prochain switch blue/green.
+
+        Args:
+            target_schema: Schéma contre lequel compiler ('splus_blue' ou 'splus_green')
+
+        Returns:
+            {"ok": int, "ko": int, "target_schema": str, "files_processed": List[str],
+             "files_failed": List[Dict]}
+
+        Raises:
+            ValueError: Si target_schema n'est pas un schéma valide
+            FileNotFoundError: Si le répertoire custom_views est absent
+        """
+        if target_schema not in VALID_TARGET_SCHEMAS:
+            raise ValueError(
+                f"Schéma invalide: {target_schema!r}. Attendu: {VALID_TARGET_SCHEMAS}"
+            )
+        if not self.custom_views_dir.exists():
+            raise FileNotFoundError(
+                f"Répertoire custom_views introuvable : {self.custom_views_dir}"
+            )
+
+        with PostgresConnectionManager(self.postgres_hook) as conn_mgr:
+            conn = conn_mgr.get_connection()
+            cursor = conn.cursor()
+            try:
+                result = self._execute_custom_views(cursor, conn_mgr, target_schema, dry_run=True)
+            finally:
+                cursor.close()
+
+        logger.info(f"[VALIDATE_VIEWS] {result['ok']} OK, {result['ko']} en échec → {target_schema} (dry-run)")
+        return {
+            "ok": result["ok"],
+            "ko": result["ko"],
+            "target_schema": target_schema,
+            "files_processed": result["files_processed"],
+            "files_failed": result["files_failed"],
+        }
+
     def _execute_custom_views(
-        self, cursor, conn_mgr: PostgresConnectionManager, target_schema: str, track_failures: bool = False
+        self, cursor, conn_mgr: PostgresConnectionManager, target_schema: str,
+        track_failures: bool = False, dry_run: bool = False
     ) -> Dict:
         """
         Exécute un par un les fichiers .sql de custom_views_dir, en best-effort.
@@ -255,6 +303,8 @@ class ViewSwitcher:
             target_schema: Schéma cible à injecter (ex: 'splus_blue' ou 'splus_green')
             track_failures: Si True, extrait et retourne le nom des vues en échec
                 (utilisé par verify_views_point_to pour exclure ces vues du contrôle)
+            dry_run: Si True, rollback même en cas de succès — utilisé par
+                validate_custom_views() pour compiler les vues sans les appliquer
 
         Returns:
             {
@@ -284,7 +334,7 @@ class ViewSwitcher:
                     )
                 content = content.replace("{target_schema}", target_schema)
                 cursor.execute(content)
-                conn_mgr.commit()
+                conn_mgr.rollback() if dry_run else conn_mgr.commit()
                 logger.info(f"[VIEW_SWITCH] Vue custom OK: {sql_file.name}")
                 files_processed.append(sql_file.name)
                 ok += 1
