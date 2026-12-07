@@ -60,11 +60,10 @@ from psycopg2 import DatabaseError, IntegrityError, ProgrammingError
 from amue.domain.exceptions import AMUESchemaError, AMUEDatabaseError
 from common.application.table_creator import build_meta_column_defs
 from common.infrastructure.database.hooks import resolve_postgres_hook
-from common.infrastructure.database.identifier_qualifier import SchemaQualifier
+from common.infrastructure.database.identifier_qualifier import SchemaQualifier, is_safe_identifier
 from common.domain.protected_source import PROTECTED_SOURCE
 
 _SAFE_IDENTIFIER_RE = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_.]*$')  # noms qualifiés (schéma.table)
-_SAFE_COLUMN_RE = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]*$')      # colonnes et PKs : pas de point
 
 # Whitelist des types PostgreSQL autorisés en DDL.
 # Les types proviennent de la réponse API (champ type_postgres) — tout autre
@@ -153,7 +152,7 @@ class AMUETableManager:
         Args:
             table_name: Nom de la table à mettre à jour
         """
-        if not _SAFE_COLUMN_RE.match(table_name):
+        if not is_safe_identifier(table_name):
             raise AMUESchemaError(
                 f"Nom de table non sécurisé pour ensure_meta_columns: {table_name!r}",
                 table_name=table_name,
@@ -327,7 +326,7 @@ class AMUETableManager:
             col_name = col['name'].lower()
             col_type = col['type_postgres'].strip()
 
-            if not _SAFE_COLUMN_RE.match(col_name):
+            if not is_safe_identifier(col_name):
                 raise AMUESchemaError(
                     f"Nom de colonne non sécurisé: {col_name!r}",
                     table_name=table_name,
@@ -348,9 +347,7 @@ class AMUETableManager:
         columns_sql = ',\n    '.join(column_defs)
 
         create_sql = f"""
-            DROP TABLE IF EXISTS {table_name} CASCADE;
-
-            CREATE TABLE {table_name} (
+            CREATE TABLE IF NOT EXISTS {table_name} (
                 {columns_sql}{pk_constraint}
             );
         """
@@ -379,7 +376,7 @@ class AMUETableManager:
             pk_name = pk.strip().lower()
             if not pk_name:
                 continue
-            if not _SAFE_COLUMN_RE.match(pk_name):
+            if not is_safe_identifier(pk_name):
                 raise AMUESchemaError(
                     f"Nom de clé primaire non sécurisé: {pk_name!r}",
                     table_name=table_name,

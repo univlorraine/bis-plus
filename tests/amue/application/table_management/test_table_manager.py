@@ -179,8 +179,10 @@ class TestTableManagerSQLGeneration:
 
         sql = manager._build_create_table_sql('test_table', columns, 'id')
 
-        assert 'DROP TABLE IF EXISTS test_table CASCADE' in sql
-        assert 'CREATE TABLE test_table' in sql
+        # Le DDL ne doit jamais supprimer : une table créée entre le contrôle
+        # d'existence et l'exécution doit faire échouer la création, pas être détruite.
+        assert 'DROP' not in sql.upper()
+        assert 'CREATE TABLE IF NOT EXISTS test_table' in sql
         assert 'id INTEGER' in sql
         assert 'name VARCHAR(50)' in sql
         assert 'created_at TIMESTAMP' in sql
