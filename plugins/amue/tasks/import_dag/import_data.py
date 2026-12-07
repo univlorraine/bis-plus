@@ -4,8 +4,9 @@ import logging
 from datetime import timedelta
 from typing import Dict
 
-from airflow.exceptions import AirflowFailException
+from airflow.sdk.exceptions import AirflowFailException
 from airflow.sdk import task
+from psycopg2 import sql
 
 from amue.domain.exceptions import AMUEDataError
 from amue.infrastructure.hooks.amue_api_hook import AMUEAPIHook
@@ -30,7 +31,6 @@ _COLUMNS_SQL = """
     task_id='import_data',
     retries=2,
     retry_delay=timedelta(seconds=30),
-    execution_timeout=timedelta(minutes=30),
     multiple_outputs=False,
 )
 def import_data(table_info: Dict) -> Dict:
@@ -62,7 +62,20 @@ def import_data(table_info: Dict) -> Dict:
     if table_name in tables_to_purge:
         schema = target_schema or 'splus'
         hook = resolve_postgres_hook(target_schema=target_schema)
-        hook.run(f"TRUNCATE TABLE {schema}.{table_name}")
+        truncate_sql = sql.SQL("TRUNCATE TABLE {}.{}").format(
+            sql.Identifier(schema), sql.Identifier(table_name)
+        )
+        # Exécution via curseur : DBApiHook.run() traite tout argument non-str comme
+        # une liste de statements et itère dessus. Un Composed implémente __iter__,
+        # donc run() n'exécuterait que son premier fragment ('TRUNCATE TABLE ' seul),
+        # d'où « syntax error at end of input » (incident AGR_USERS / UST12).
+        conn = hook.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(truncate_sql)
+            conn.commit()
+        finally:
+            conn.close()
         logger.info(f"[IMPORT] {table_name}: purgée avant import (amue_tables_to_purge)")
 
     hook = resolve_postgres_hook(target_schema=target_schema)
