@@ -118,6 +118,68 @@ class TestTableSetupOrchestratorSuccess:
         assert result['setup_status'] == 'pending'
         assert 'RuntimeError' in result['error']
 
+    def test_structure_change_computes_diff_when_table_exists(self):
+        """fingerprint_local change + table existante + target_schema -> diff calculé."""
+        from amue.application.table_setup_orchestrator import TableSetupOrchestrator
+
+        structure = {
+            'status': 'success',
+            'fingerprint_API': 'OLD_api_fp_OLD_api_fp_',  # inchangé
+            'fingerprint_local': 'NEW_ul_fp_NEW_ul_fp__',  # changé
+            'primary_keys': 'id',
+            'columns': [{'name': 'id', 'type_postgres': 'INTEGER'}],
+            'exists': True,
+        }
+        table_info = {
+            'table_name': 'CSKS',
+            'target_schema': 'splus_blue',
+            'fingerprint_API': 'OLD_api_fp_OLD_api_fp_',
+            'fingerprint_local': 'OLD_ul_fp_OLD_ul_fp__',
+        }
+
+        api_hook = MagicMock()
+        config_manager = MagicMock()
+
+        with patch('amue.application.table_setup_orchestrator.AMUETableVerifier') as MockVerifier:
+            MockVerifier.return_value.verify_structure.return_value = structure
+            MockVerifier.return_value._compute_structure_diff.return_value = "+ nouvelle_colonne"
+
+            orch = TableSetupOrchestrator(api_hook=api_hook, table_config_manager=config_manager)
+            result = orch.run(table_info)
+
+        assert result['status'] == 'blocked'
+        assert result['ul_diff'] == "+ nouvelle_colonne"
+
+    def test_diff_computation_failure_is_caught_and_included_in_result(self):
+        """Échec du calcul de diff -> ul_diff contient un message d'erreur, pas de levée."""
+        from amue.application.table_setup_orchestrator import TableSetupOrchestrator
+
+        structure = {
+            'status': 'success',
+            'fingerprint_API': 'OLD_api_fp_OLD_api_fp_',
+            'fingerprint_local': 'NEW_ul_fp_NEW_ul_fp__',
+            'primary_keys': 'id',
+            'columns': [{'name': 'id', 'type_postgres': 'INTEGER'}],
+            'exists': True,
+        }
+        table_info = {
+            'table_name': 'CSKS',
+            'target_schema': 'splus_blue',
+            'fingerprint_API': 'OLD_api_fp_OLD_api_fp_',
+            'fingerprint_local': 'OLD_ul_fp_OLD_ul_fp__',
+        }
+
+        with patch('amue.application.table_setup_orchestrator.AMUETableVerifier') as MockVerifier:
+            MockVerifier.return_value.verify_structure.return_value = structure
+            MockVerifier.return_value._compute_structure_diff.side_effect = RuntimeError("DB down")
+
+            orch = TableSetupOrchestrator(api_hook=MagicMock(), table_config_manager=MagicMock())
+            result = orch.run(table_info)
+
+        assert result['status'] == 'blocked'
+        assert 'impossible de calculer le diff' in result['ul_diff']
+        assert 'DB down' in result['ul_diff']
+
     def test_verify_structure_error_status(self):
         """verify_structure retourne status='error' → propagé."""
         structure = {'status': 'error', 'error': 'API unreachable'}
