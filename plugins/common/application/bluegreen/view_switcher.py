@@ -49,7 +49,10 @@ VALID_TARGET_SCHEMAS = {"splus_blue", "splus_green"}
 # jamais LIRE depuis splus.<vue> (FROM/JOIN) sous peine de casser l'atomicité du switch
 # Blue/Green. Contrairement à une erreur SQL, cette violation s'exécute sans erreur —
 # elle doit donc être détectée avant exécution, pas laissée au try/except.
-_FORBIDDEN_VIEW_READ_RE = re.compile(r'\b(from|join)\s+splus\.', re.IGNORECASE)
+# Le groupe 2 capture la relation lue : seule une vue GÉRÉE par le switch (nom de table de
+# splus_blue/splus_green, recréée en vue dans splus) est interdite. Une table réelle de splus
+# hors blue/green (ex. splus.login) est légitime et ne rompt pas l'atomicité.
+_FORBIDDEN_VIEW_READ_RE = re.compile(r'\b(from|join)\s+splus\.(\w+)', re.IGNORECASE)
 
 
 class ViewSwitcher:
@@ -265,16 +268,19 @@ class ViewSwitcher:
         files_processed: List[str] = []
         files_failed: List[Dict] = []
         failed_view_names: Set[str] = set()
+        # Périmètre calculé une seule fois : seules les splus.<vue> gérées par le switch
+        # sont interdites en lecture (les tables réelles hors blue/green restent permises).
+        managed_views = self._get_managed_view_names(target_schema)
 
         for sql_file in sorted(self.custom_views_dir.glob("*.sql")):
             content = ""
             try:
                 content = read_sql_file(sql_file)
-                bad_ref = _FORBIDDEN_VIEW_READ_RE.search(content)
+                bad_ref = self._find_forbidden_view_read(content, managed_views)
                 if bad_ref:
                     raise ValueError(
                         f"référence interdite à splus.<vue> en lecture (vue-de-vue) : "
-                        f"{bad_ref.group(0).strip()!r} — voir scripts/sql/custom_views/README.md"
+                        f"{bad_ref.strip()!r} — voir scripts/sql/custom_views/README.md"
                     )
                 content = content.replace("{target_schema}", target_schema)
                 cursor.execute(content)
@@ -543,6 +549,29 @@ class ViewSwitcher:
             columns=col_sql,
             target_schema=sql.Identifier(target_schema)
         )
+
+    def _find_forbidden_view_read(
+        self, sql_content: str, managed_views: Set[str]
+    ) -> Optional[str]:
+        """
+        Cherche la première lecture interdite `splus.<vue>` dans le contenu SQL.
+
+        Une relation lue est interdite seulement si c'est une vue GÉRÉE par le switch,
+        c'est-à-dire un nom de table du schéma cible (splus_blue/splus_green) recréé
+        en vue dans splus : c'est ce cas qui rompt l'atomicité. Les tables réelles de
+        splus hors blue/green (ex. `splus.login`) restent autorisées.
+
+        Args:
+            sql_content: Contenu du fichier .sql de vue custom
+            managed_views: Vues gérées par le switch (cf. _get_managed_view_names)
+
+        Returns:
+            Le fragment fautif (ex: 'JOIN splus.csks') ou None si aucune lecture interdite
+        """
+        for match in _FORBIDDEN_VIEW_READ_RE.finditer(sql_content):
+            if match.group(2).lower() in managed_views:
+                return match.group(0)
+        return None
 
     @staticmethod
     def _extract_view_name(sql_content: str) -> Optional[str]:

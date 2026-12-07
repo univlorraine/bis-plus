@@ -3,7 +3,7 @@ Tests unitaires pour ViewSwitcher
 """
 import pytest
 from pathlib import Path
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 
 # Répertoire inexistant pour isoler les tests des vues custom réelles
 _NO_CUSTOM_VIEWS = Path("/nonexistent/custom_views")
@@ -509,10 +509,11 @@ class TestViewSwitcherCustomViews:
 
         mock_postgres_hook = MagicMock()
         mock_postgres_hook.get_conn.return_value = mock_conn
-        # 1er appel: tables; 2e: colonnes en batch
+        # 1er appel: tables; 2e: colonnes en batch; 3e: périmètre des vues gérées
         mock_postgres_hook.get_records.side_effect = [
             [('csks',)],
             [('csks', 'bukrs'), ('csks', 'kostl')],
+            [('csks',)],
         ]
         mock_create_hook.return_value = mock_postgres_hook
 
@@ -576,6 +577,8 @@ class TestViewSwitcherCustomViews:
 
         mock_postgres_hook = MagicMock()
         mock_postgres_hook.get_conn.return_value = mock_conn
+        # v_other est une vue auto-générée (présente dans le schéma cible)
+        mock_postgres_hook.get_records.return_value = [('v_other',)]
         mock_create_hook.return_value = mock_postgres_hook
 
         from common.application.bluegreen.view_switcher import ViewSwitcher
@@ -592,6 +595,70 @@ class TestViewSwitcherCustomViews:
         assert mock_cursor.execute.call_count == 1
         executed_sql = mock_cursor.execute.call_args[0][0]
         assert "v_good" in executed_sql
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_custom_view_reading_allowed_splus_table_is_not_rejected(self, mock_create_hook, tmp_path):
+        """Une vue custom qui lit une TABLE réelle de splus (ex: splus.login, hors blue/green)
+        est autorisée : seule la lecture d'une splus.<vue> gérée par le switch est interdite."""
+        good_file = tmp_path / "01_login.sql"
+        good_file.write_text(
+            "DROP VIEW IF EXISTS splus.v_auth;\n"
+            "CREATE VIEW splus.v_auth AS\n"
+            "    SELECT u.uid FROM {target_schema}.agr_users a\n"
+            "    JOIN splus.login u ON a.uname = u.bname;",
+            encoding="utf-8",
+        )
+
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        # Tables du schéma cible : 'login' n'en fait pas partie (table réelle hors blue/green)
+        mock_postgres_hook.get_records.return_value = [('agr_users',)]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=tmp_path)
+        result = switcher.refresh_custom_views('splus_green')
+
+        assert result["ko"] == 0
+        assert result["files_processed"] == ["01_login.sql"]
+        assert mock_cursor.execute.call_count == 1
+
+    @patch('common.application.bluegreen.view_switcher.create_postgres_hook')
+    def test_custom_view_reading_any_real_splus_table_is_allowed(self, mock_create_hook, tmp_path):
+        """La règle n'est pas une liste de noms : toute table réelle de splus hors blue/green
+        est acceptée, sans avoir à l'ajouter au code."""
+        sql_file = tmp_path / "01_ref.sql"
+        sql_file.write_text(
+            "DROP VIEW IF EXISTS splus.v_ref;\n"
+            "CREATE VIEW splus.v_ref AS\n"
+            "    SELECT c.id FROM {target_schema}.csks c\n"
+            "    JOIN splus.referential_metier r ON c.id = r.id;",
+            encoding="utf-8",
+        )
+
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_cursor = MagicMock()
+        mock_conn.cursor.return_value = mock_cursor
+
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_conn.return_value = mock_conn
+        mock_postgres_hook.get_records.return_value = [('csks',)]
+        mock_create_hook.return_value = mock_postgres_hook
+
+        from common.application.bluegreen.view_switcher import ViewSwitcher
+
+        switcher = ViewSwitcher(custom_views_dir=tmp_path)
+        result = switcher.refresh_custom_views('splus_green')
+
+        assert result["ko"] == 0
+        assert result["files_processed"] == ["01_ref.sql"]
 
 
 class TestViewSwitcherCurrentTarget:
