@@ -135,12 +135,46 @@ class TestParseColumnDefinition:
         assert parse_column_definition('UNKNOWN_TYPE') == 'UNKNOWN_TYPE'
         assert parse_column_definition('') == 'TEXT'
 
+    def test_integer_with_unparseable_size_falls_back_to_integer(self):
+        """INTEGER(abc) : int() lève ValueError -> fallback sur INTEGER."""
+        assert parse_column_definition('INTEGER(abc)') == 'INTEGER'
+
+    def test_type_without_params_strips_unexpected_params(self):
+        """BOOLEAN(1) : BOOLEAN est dans types_without_params -> params ignorés."""
+        assert parse_column_definition('BOOLEAN(1)') == 'BOOLEAN'
+
     def test_case_insensitive(self):
         """La conversion doit être insensible à la casse"""
         assert parse_column_definition('varchar(50)') == 'VARCHAR(50)'
         assert parse_column_definition('Varchar(50)') == 'VARCHAR(50)'
         assert parse_column_definition('integer(1)') == 'SMALLINT'
         assert parse_column_definition('blob') == 'BYTEA'
+
+
+class TestGetTypeMapping:
+    """Tests pour _get_type_mapping() (cache thread-safe)."""
+
+    def test_double_check_inside_lock_returns_concurrently_populated_cache(self):
+        """Si le cache est rempli par un autre thread entre le 1er check et
+        l'acquisition du verrou, le double-check interne évite un rechargement."""
+        import amue.domain.transformers as mod
+
+        class FakeLock:
+            def __enter__(self):
+                mod._type_mapping_cache = {'ALREADY': 'SET'}
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        original_lock = mod._type_mapping_lock
+        mod._type_mapping_lock = FakeLock()
+        try:
+            result = mod._get_type_mapping()
+        finally:
+            mod._type_mapping_lock = original_lock
+
+        assert result == {'ALREADY': 'SET'}
 
 
 class TestValidateTableName:
