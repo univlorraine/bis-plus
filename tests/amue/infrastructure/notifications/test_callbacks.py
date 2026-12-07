@@ -23,7 +23,7 @@ class TestSendFailureNotification:
 
     @patch('amue.infrastructure.notifications.notifier.NotificationService')
     def test_calls_notify_error(self, MockNS):
-        """notify_error() est appelé avec le contexte Airflow."""
+        """notify_error() est appelé (contexte task-level : rien à enrichir, rapport vide)."""
         from amue.infrastructure.notifications.callbacks import send_failure_notification
 
         MockNS.return_value.notify_error.return_value = True
@@ -31,7 +31,7 @@ class TestSendFailureNotification:
 
         send_failure_notification(ctx)
 
-        MockNS.return_value.notify_error.assert_called_once_with(ctx)
+        MockNS.return_value.notify_error.assert_called_once_with({})
 
     @patch('amue.infrastructure.notifications.notifier.NotificationService')
     def test_sends_notification_at_dag_level_without_exception(self, MockNS):
