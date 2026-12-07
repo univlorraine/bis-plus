@@ -3,7 +3,7 @@
 import logging
 from typing import Dict, List
 
-from airflow.exceptions import AirflowSkipException
+from airflow.sdk.exceptions import AirflowSkipException
 from airflow.sdk import task
 from airflow.task.trigger_rule import TriggerRule
 from psycopg2 import sql
