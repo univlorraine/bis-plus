@@ -1,4 +1,5 @@
 """Tests unitaires pour la task send_report ECC."""
+from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
 
@@ -81,6 +82,47 @@ class TestSendReport:
 
         assert result['ecc_summary']['tables_processed'] == 0
         assert result['ecc_summary']['total_fetched'] == 0
+
+
+class TestSendReportDuration:
+    @patch('ecc.tasks.import_dag.send_report.get_current_context')
+    @patch('ecc.infrastructure.notifications.ecc_notifier.ECCNotificationService')
+    def test_computes_duration_from_dag_run_start_date(self, MockSvc, mock_ctx):
+        start = datetime.now(tz=timezone.utc) - timedelta(minutes=2, seconds=30)
+        mock_ctx.return_value = {'dag_run': MagicMock(start_date=start)}
+
+        from ecc.tasks.import_dag.send_report import send_report
+
+        send_report.function([_make_result()])
+
+        call_arg = MockSvc.return_value.notify_success.call_args[0][0]
+        assert call_arg['duration'] in ('2m 30s', '2m 29s', '2m 31s')  # tolérance timing
+
+    @patch('ecc.tasks.import_dag.send_report.get_current_context')
+    @patch('ecc.infrastructure.notifications.ecc_notifier.ECCNotificationService')
+    def test_na_duration_when_no_dag_run(self, MockSvc, mock_ctx):
+        mock_ctx.return_value = {'dag_run': None}
+
+        from ecc.tasks.import_dag.send_report import send_report
+
+        send_report.function([_make_result()])
+
+        call_arg = MockSvc.return_value.notify_success.call_args[0][0]
+        assert call_arg['duration'] == 'N/A'
+
+
+class TestFormatDuration:
+    def test_seconds_only(self):
+        from ecc.tasks.import_dag.send_report import _format_duration
+        assert _format_duration(45) == '45s'
+
+    def test_minutes_and_seconds(self):
+        from ecc.tasks.import_dag.send_report import _format_duration
+        assert _format_duration(150) == '2m 30s'
+
+    def test_hours_and_minutes(self):
+        from ecc.tasks.import_dag.send_report import _format_duration
+        assert _format_duration(5400) == '1h 30m'
 
 
 class TestSummarizeImportResults:
