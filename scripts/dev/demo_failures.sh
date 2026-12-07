@@ -6,6 +6,10 @@
 
 set -e
 
+# Se place à la racine du dépôt : les démos appellent ./manage.sh, qui doit être trouvable
+# quel que soit le répertoire depuis lequel le script est lancé.
+cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
 # Couleurs
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -65,26 +69,17 @@ show_menu() {
 demo_missing_table() {
     print_header "Démo 1: Table Absente de l'API"
 
-    print_step "Cette démo ajoute une table fictive 'TABLE_INEXISTANTE' à la configuration"
+    print_step "Cette démo enregistre une table fictive 'TABLE_INEXISTANTE' dans splus_admin.amue_tables"
     print_warning "Le DAG va échouer car cette table n'existe pas dans l'API AMUE"
 
     wait_for_user
 
-    print_step "Sauvegarde de la configuration actuelle..."
+    print_step "Enregistrement de la table fictive..."
+    # add-table se limite à l'INSERT en base (pas d'appel API déclenché ici) : l'échec
+    # doit survenir au run du DAG (sensor/import), pas pendant l'ajout de configuration.
+    ./manage.sh add-table TABLE_INEXISTANTE
 
-    # Récupérer la config actuelle via docker
-    _backup_file=$(mktemp --suffix=.json)
-    docker exec airflow-apiserver airflow variables get amue_tables_to_import > "$_backup_file" 2>/dev/null || true
-
-    print_step "Ajout d'une table fictive à la configuration..."
-
-    # Créer une config avec une table inexistante
-    NEW_CONFIG='[{"name":"CSKS","enable":true,"primary_key":"","delta":"","last_import":"","finger_print":""},{"name":"TABLE_INEXISTANTE","enable":true,"primary_key":"","delta":"","last_import":"","finger_print":""}]'
-
-    docker exec airflow-apiserver airflow variables set amue_tables_to_import "$NEW_CONFIG"
-
-    print_info "Configuration modifiée. Nouvelle config :"
-    echo "$NEW_CONFIG" | python3 -m json.tool 2>/dev/null || echo "$NEW_CONFIG"
+    print_info "Table enregistrée dans splus_admin.amue_tables (enabled=true)."
 
     echo ""
     print_step "Déclenchement du DAG..."
@@ -190,10 +185,13 @@ restore_config() {
 
     print_step "Restauration de la configuration des tables..."
 
-    # Config par défaut
-    DEFAULT_CONFIG='[{"name":"CSKS","enable":true,"primary_key":"","delta":"","last_import":"","finger_print":""},{"name":"COVP","enable":true,"primary_key":"","delta":"","last_import":"","finger_print":""},{"name":"CEPC","enable":true,"primary_key":"","delta":"","last_import":"","finger_print":""},{"name":"EKET","enable":true,"primary_key":"","delta":"bedat","last_import":"","finger_print":""}]'
-
-    docker exec airflow-apiserver airflow variables set amue_tables_to_import "$DEFAULT_CONFIG" 2>/dev/null || true
+    # Retire la table fictive de la démo 1 (sans --purge-data : pas de confirmation interactive,
+    # aucune donnée n'existe de toute façon pour une table absente de l'API).
+    if ./manage.sh remove-table TABLE_INEXISTANTE > /dev/null 2>&1; then
+        print_info "Table fictive TABLE_INEXISTANTE retirée"
+    else
+        print_info "Aucune table fictive à retirer"
+    fi
 
     print_step "Restauration de l'endpoint API..."
     DEFAULT_ENDPOINT='finances/cdv/v1/preprod/${univ}/table'
