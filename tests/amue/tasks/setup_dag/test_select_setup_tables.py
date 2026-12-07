@@ -83,6 +83,15 @@ class TestSelectSetupTablesStandalone:
         assert 'splus_blue' in schemas
         assert len(result) == 4  # 2 tables × 2 schémas
 
+    def test_active_missing_fallback_canonical(self):
+        """Schéma actif absent (ni canonique ni _offline, premier lancement) -> fallback canonique."""
+        result = _run_select(active_canonical='splus_green',
+                             active_exists=False, active_offline_exists=False,
+                             inactive_exists=True)
+        schemas = {e['target_schema'] for e in result}
+        assert 'splus_green' in schemas
+        assert len(result) == 4  # 2 tables × 2 schémas
+
     def test_conf_target_schema_bypasses_checks(self):
         """En mode déclenché (conf présent), target_schema est utilisé directement."""
         result = _run_select(conf={'target_schema': 'splus_blue'})
@@ -100,3 +109,44 @@ class TestSelectSetupTablesStandalone:
         assert 'A' in names
         assert 'C' in names
         assert 'B' not in names
+
+
+class TestReadDagRunConf:
+    """Tests directs pour _read_dag_run_conf (toujours mocké ailleurs)."""
+
+    def test_returns_conf_when_dag_run_present(self):
+        from amue.tasks.setup_dag.select_setup_tables import _read_dag_run_conf
+
+        mock_dag_run = MagicMock()
+        mock_dag_run.conf = {'target_schema': 'splus_blue'}
+        with patch('airflow.sdk.get_current_context', return_value={'dag_run': mock_dag_run}):
+            result = _read_dag_run_conf()
+
+        assert result == {'target_schema': 'splus_blue'}
+
+    def test_returns_empty_dict_when_no_dag_run(self):
+        from amue.tasks.setup_dag.select_setup_tables import _read_dag_run_conf
+
+        with patch('airflow.sdk.get_current_context', return_value={}):
+            result = _read_dag_run_conf()
+
+        assert result == {}
+
+    def test_returns_empty_dict_when_conf_is_none(self):
+        from amue.tasks.setup_dag.select_setup_tables import _read_dag_run_conf
+
+        mock_dag_run = MagicMock()
+        mock_dag_run.conf = None
+        with patch('airflow.sdk.get_current_context', return_value={'dag_run': mock_dag_run}):
+            result = _read_dag_run_conf()
+
+        assert result == {}
+
+    def test_returns_empty_dict_when_context_raises(self):
+        """Hors contexte Airflow (ex: appel direct en test) -> {} au lieu de lever."""
+        from amue.tasks.setup_dag.select_setup_tables import _read_dag_run_conf
+
+        with patch('airflow.sdk.get_current_context', side_effect=Exception("no context")):
+            result = _read_dag_run_conf()
+
+        assert result == {}
