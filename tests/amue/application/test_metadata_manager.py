@@ -204,6 +204,20 @@ class TestMetadataManagerGetTableMetadata:
 
         assert result is None
 
+    @patch('common.application.table_config_manager.TableConfigManager')
+    def test_get_table_metadata_exception_returns_none(self, mock_tcm_cls):
+        """Erreur BDD lors de la récupération -> loggée, None retourné (pas de levée)."""
+        mock_tcm = MagicMock()
+        mock_tcm_cls.return_value = mock_tcm
+        mock_tcm.get_table_metadata.side_effect = RuntimeError("connexion perdue")
+
+        from amue.application.metadata_manager import AMUEMetadataManager
+
+        manager = AMUEMetadataManager()
+        result = manager.get_table_metadata('CSKS')
+
+        assert result is None
+
 
 class TestMetadataManagerResetTable:
     """Tests pour reset_table_metadata"""
