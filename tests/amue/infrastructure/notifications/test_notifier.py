@@ -131,6 +131,50 @@ class TestNotificationService:
 
         assert subject == 'Alerte perso pour test_dag'
 
+    @patch('amue.infrastructure.notifications.notifier.VarMgr')
+    @patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
+    def test_build_success_subject_default(self, mock_email_varmgr, mock_notifier_varmgr):
+        """Construction du sujet de succès (gabarit par défaut)."""
+        mock_notifier_varmgr.get.side_effect = lambda key, default=None: default
+        mock_email_varmgr.get.side_effect = lambda key, default=None: default
+
+        from amue.infrastructure.notifications.notifier import NotificationService
+
+        service = NotificationService()
+
+        context = {
+            'dag_id': 'test_dag',
+            'tables_imported': [{'table_name': 'csks'}, {'table_name': 'prps'}],
+            'total_rows': 1500,
+        }
+
+        subject = service._build_success_subject(context)
+
+        assert '[SUCCÈS]' in subject
+        assert '2 table(s)' in subject
+        assert '1,500' in subject
+
+    @patch('amue.infrastructure.notifications.notifier.VarMgr')
+    @patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
+    def test_build_success_subject_override(self, mock_email_varmgr, mock_notifier_varmgr):
+        """La variable Airflow amue_mail_subject_success surcharge le sujet par défaut."""
+        mock_notifier_varmgr.get.side_effect = lambda key, default=None: default
+        mock_email_varmgr.get.side_effect = lambda key, default=None: (
+            '{tables_count} table(s) importée(s) pour {dag_id}' if key == 'amue_mail_subject_success' else default
+        )
+
+        from amue.infrastructure.notifications.notifier import NotificationService
+
+        service = NotificationService()
+
+        subject = service._build_success_subject({
+            'dag_id': 'test_dag',
+            'tables_imported': [{'table_name': 'csks'}],
+            'total_rows': 10,
+        })
+
+        assert subject == '1 table(s) importée(s) pour test_dag'
+
 
 def _make_service(mock_notifier_varmgr, mock_shared_varmgr):
     """
