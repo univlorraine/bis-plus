@@ -355,6 +355,38 @@ class TestPollingServiceWaitForReady:
     @patch('common.application.admin_state_manager.AdminStateManager')
     @patch('amue.application.polling_service.VarMgr')
     @patch('amue.application.polling_service.time.sleep')
+    def test_wait_for_ready_recovers_from_unexpected_exception(self, mock_sleep, mock_varmgr, mock_admin_cls):
+        """Exception générique (ex: erreur réseau) pendant une tentative -> loggée,
+        statut remis à None, le polling continue et réussit à la tentative suivante."""
+        mock_admin = MagicMock()
+        mock_admin_cls.return_value = mock_admin
+        mock_admin.get_last_finish_timestamp.return_value = None
+
+        mock_varmgr.get.side_effect = lambda key, default=None: {
+            'amue_force_import': 'false'
+        }.get(key, default)
+
+        from amue.application.polling_service import AMUEPollingService, PollingConfig
+
+        mock_status_checker = MagicMock()
+        mock_status_checker.fetch_full_status.side_effect = [
+            RuntimeError("connexion réseau perdue"),
+            {'http_status': 200, 'finish': '2024-01-15T10:00:00',
+             'tables_status': {'CSKS': {'status': 'OK', 'mode': 'FULL', 'count': 1000, 'row_size': 100}}},
+        ]
+
+        config = PollingConfig(interval_minutes=1, max_wait_hours=1)
+        service = AMUEPollingService(mock_status_checker, config=config)
+
+        result = service.wait_for_ready()
+
+        assert result['ready'] is True
+        assert result['attempts'] == 2
+        assert mock_status_checker.fetch_full_status.call_count == 2
+
+    @patch('common.application.admin_state_manager.AdminStateManager')
+    @patch('amue.application.polling_service.VarMgr')
+    @patch('amue.application.polling_service.time.sleep')
     def test_wait_for_ready_timeout(self, mock_sleep, mock_varmgr, mock_admin_cls):
         """Timeout après max_wait_hours"""
         mock_admin = MagicMock()
@@ -684,6 +716,32 @@ class TestPollingServiceSkipImport:
         # Vérifie que tables_status est inclus
         assert 'tables_status' in result
         mock_sleep.assert_not_called()
+
+
+class TestLogConfig:
+    """Tests pour _log_config (log de démarrage du polling)."""
+
+    def test_logs_exponential_backoff_when_enabled(self, caplog):
+        from amue.application.polling_service import AMUEPollingService, PollingConfig
+
+        config = PollingConfig(interval_minutes=10, max_wait_hours=6, exponential_backoff=True, max_backoff_minutes=45)
+        service = AMUEPollingService(MagicMock(), config=config)
+
+        with caplog.at_level('INFO'):
+            service._log_config()
+
+        assert any('Backoff exponentiel activé' in m and '45min' in m for m in caplog.messages)
+
+    def test_logs_fixed_interval_when_backoff_disabled(self, caplog):
+        from amue.application.polling_service import AMUEPollingService, PollingConfig
+
+        config = PollingConfig(interval_minutes=10, max_wait_hours=6, exponential_backoff=False)
+        service = AMUEPollingService(MagicMock(), config=config)
+
+        with caplog.at_level('INFO'):
+            service._log_config()
+
+        assert any('Intervalle fixe' in m for m in caplog.messages)
 
 
 class TestPollingConfig:
