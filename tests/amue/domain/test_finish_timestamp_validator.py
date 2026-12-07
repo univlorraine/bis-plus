@@ -127,6 +127,21 @@ class TestFinishTimestampValidatorNormalizeTs:
         result = FinishTimestampValidator._normalize_ts("")
         assert result == ""
 
+    def test_normalize_ts_falls_back_to_string_normalization_on_unparseable_date(self):
+        """datetime.fromisoformat échoue (mois 99 invalide) -> fallback chaîne,
+        qui retire quand même le suffixe de timezone."""
+        from amue.domain.finish_timestamp_validator import FinishTimestampValidator
+
+        result = FinishTimestampValidator._normalize_ts("2026-99-99T10:00:00+01:00")
+        assert result == "2026-99-99T10:00:00"
+
+    def test_normalize_ts_fallback_with_no_recognizable_pattern(self):
+        """Chaîne totalement non parseable -> fallback retourne la chaîne quasi inchangée."""
+        from amue.domain.finish_timestamp_validator import FinishTimestampValidator
+
+        result = FinishTimestampValidator._normalize_ts("not-a-date")
+        assert result == "not-a-date"
+
 
 class TestFinishTimestampValidatorShouldSkip:
     """Tests pour should_skip()."""
