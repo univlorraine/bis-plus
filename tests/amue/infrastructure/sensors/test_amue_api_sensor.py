@@ -52,6 +52,7 @@ class TestAMUEAPISensor:
             'finish': '',
         }
         mock_checker_cls.return_value = mock_checker
+        mock_varmgr.get.return_value = 'false'
 
         sensor = self._make_sensor()
         result = sensor.poke(self._make_context())
@@ -69,23 +70,29 @@ class TestAMUEAPISensor:
             'finish': '',
         }
         mock_checker_cls.return_value = mock_checker
+        mock_varmgr.get.return_value = 'false'
 
         sensor = self._make_sensor()
         result = sensor.poke(self._make_context())
 
         assert result is False
 
+    @patch('amue.infrastructure.sensors.amue_api_sensor.VarMgr')
     @patch('common.application.admin_state_manager.AdminStateManager')
     @patch('amue.infrastructure.sensors.amue_api_sensor.get_status_checker')
     @patch('amue.infrastructure.sensors.amue_api_sensor.AMUEAPIHook')
-    def test_poke_returns_false_when_same_finish(self, mock_hook_cls, mock_checker_cls, mock_admin_cls):
-        """poke() retourne False si le finish est identique au dernier."""
+    def test_poke_returns_false_when_same_finish(
+        self, mock_hook_cls, mock_checker_cls, mock_admin_cls, mock_varmgr
+    ):
+        """poke() retourne False si le finish est identique au dernier (amue_force_import
+        explicitement désactivé — ce test ne doit jamais dépendre de la variable Airflow réelle)."""
         mock_checker = MagicMock()
         mock_checker.fetch_full_status.return_value = {
             'http_status': 200,
             'finish': '2024-01-15 03:45:00',
         }
         mock_checker_cls.return_value = mock_checker
+        mock_varmgr.get.return_value = 'false'
         mock_admin = MagicMock()
         mock_admin_cls.return_value = mock_admin
         mock_admin.get_last_finish_timestamp.return_value = '2024-01-15 03:45:00'  # Même timestamp
