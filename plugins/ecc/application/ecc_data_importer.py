@@ -8,7 +8,6 @@ si absente, streaming Oracle → PostgreSQL en batches, UPSERT avec protection
 sifac_plus.
 """
 import logging
-import re
 from datetime import datetime
 from typing import Dict, List
 
@@ -16,12 +15,11 @@ from common.infrastructure.observability.log_prefixes import LogPrefixes
 from common.application.batch_upserter import BatchUpserter
 from common.application.table_creator import build_meta_column_defs
 from common.infrastructure.database.hooks import create_postgres_hook
+from common.infrastructure.database.identifier_qualifier import is_safe_identifier
 from common.infrastructure.database.schema_introspection import table_exists
 from ecc.infrastructure.hooks.ecc_source_hook import ECCSourceHook
 
 logger = logging.getLogger(__name__)
-
-_SAFE_IDENTIFIER_RE = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]*$')
 
 
 class ECCDataImporter:
@@ -136,10 +134,10 @@ class ECCDataImporter:
         if table_exists(self.pg_hook, self.target_schema, table_name):
             return
 
-        if not _SAFE_IDENTIFIER_RE.match(table_name):
+        if not is_safe_identifier(table_name):
             raise ValueError(f"Nom de table non sécurisé pour le DDL: {table_name!r}")
         for col in column_names:
-            if not _SAFE_IDENTIFIER_RE.match(col):
+            if not is_safe_identifier(col):
                 raise ValueError(f"Nom de colonne non sécurisé pour le DDL: {col!r}")
 
         col_defs = [f'"{col}" TEXT' for col in column_names]
@@ -148,7 +146,7 @@ class ECCDataImporter:
         pk_clause = ''
         if primary_keys:
             for pk in primary_keys:
-                if not _SAFE_IDENTIFIER_RE.match(pk):
+                if not is_safe_identifier(pk):
                     raise ValueError(f"Clé primaire non sécurisée pour le DDL: {pk!r}")
             pk_cols = ', '.join(f'"{pk}"' for pk in primary_keys)
             pk_clause = f",\n    PRIMARY KEY ({pk_cols})"
