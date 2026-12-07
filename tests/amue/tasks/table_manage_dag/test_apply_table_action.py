@@ -100,6 +100,17 @@ class TestApplyTableActionEnableDisable:
         with pytest.raises(RuntimeError, match="introuvable"):
             apply_table_action.function(**_ctx(table='CSKS', action='disable'))
 
+    @patch('amue.tasks.table_manage_dag.apply_table_action.TableConfigManager')
+    def test_enable_not_found_raises(self, mock_mgr_cls):
+        from amue.tasks.table_manage_dag.apply_table_action import apply_table_action
+
+        mgr = MagicMock()
+        mgr.set_enabled.return_value = False
+        mock_mgr_cls.return_value = mgr
+
+        with pytest.raises(RuntimeError, match="introuvable"):
+            apply_table_action.function(**_ctx(table='CSKS', action='enable'))
+
 
 class TestApplyTableActionPurge:
     """Tests pour purge_on/purge_off (variable amue_tables_to_purge)."""
