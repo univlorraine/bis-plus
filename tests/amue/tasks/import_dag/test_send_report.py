@@ -1,4 +1,6 @@
 """Tests unitaires pour la task send_report."""
+from datetime import datetime, timezone
+
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -48,6 +50,27 @@ class TestSendReport:
 
         # polling_result doit être {} ou None → generate_and_send doit être appelé
         MockGen.return_value.generate_and_send.assert_called_once()
+
+    @patch('amue.tasks.import_dag.send_report.get_current_context')
+    @patch('amue.tasks.import_dag.send_report.TableConfigManager')
+    @patch('amue.tasks.import_dag.send_report.AMUEReportGenerator')
+    def test_falls_back_to_dag_run_start_date_when_no_polling_start_time(
+        self, MockGen, MockTCM, mock_ctx
+    ):
+        """Sans polling (ex: DAG de correction) -> start_time déduit de dag_run.start_date."""
+        from amue.tasks.import_dag.send_report import send_report
+
+        MockTCM.return_value.get_tables_config.return_value = []
+        MockGen.return_value.generate_and_send.return_value = {'sent': True}
+
+        start = datetime(2026, 3, 9, 10, 0, 0, tzinfo=timezone.utc)
+        mock_ctx.return_value = {'dag_run': MagicMock(start_date=start)}
+
+        results = [self._make_import_result()]
+        send_report.function(results, {}, {})  # polling_result sans 'start_time'
+
+        call_args = MockGen.return_value.generate_and_send.call_args[0]
+        assert call_args[1]['start_time'] == start.isoformat()
 
     @patch('amue.tasks.import_dag.send_report.TableConfigManager')
     @patch('amue.tasks.import_dag.send_report.AMUEReportGenerator')

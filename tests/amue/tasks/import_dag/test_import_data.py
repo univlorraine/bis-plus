@@ -34,6 +34,25 @@ class TestImportData:
     @patch('amue.tasks.import_dag.import_data.AMUEAPIHook')
     @patch('amue.tasks.import_dag.import_data.AMUEDataImporter')
     @patch('amue.tasks.import_dag.import_data.resolve_postgres_hook')
+    def test_amue_data_error_short_circuits_retries_via_airflow_fail_exception(
+        self, mock_hook_fn, MockImporter, MockAPI
+    ):
+        """AMUEDataError (doublon source) -> AirflowFailException, pas de retry."""
+        from airflow.sdk.exceptions import AirflowFailException
+        from amue.domain.exceptions import AMUEDataError
+        from amue.tasks.import_dag.import_data import import_data
+
+        mock_hook_fn.return_value = self._make_hook()
+        MockImporter.return_value.import_table.side_effect = AMUEDataError("doublon détecté en source")
+
+        table_info = {'table_name': 'csks', 'target_schema': 'splus_green', 'primary_key': 'bukrs,kostl'}
+
+        with pytest.raises(AirflowFailException, match="doublon détecté"):
+            import_data.function(table_info)
+
+    @patch('amue.tasks.import_dag.import_data.AMUEAPIHook')
+    @patch('amue.tasks.import_dag.import_data.AMUEDataImporter')
+    @patch('amue.tasks.import_dag.import_data.resolve_postgres_hook')
     def test_import_success_returns_expected_keys(self, mock_hook_fn, MockImporter, MockAPI):
         """La task retourne les clés attendues avec target_schema."""
         from amue.tasks.import_dag.import_data import import_data

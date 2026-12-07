@@ -28,6 +28,33 @@ def _run_select(rows, active_schema='splus_blue', inactive_canonical='splus_gree
         return select_tables.function()
 
 
+class TestSelectEccTablesCorrelationId:
+    @patch('ecc.tasks.import_dag.select_tables.set_correlation_id')
+    @patch('ecc.tasks.import_dag.select_tables.get_current_context')
+    @patch('ecc.tasks.import_dag.select_tables.BlueGreenManager')
+    @patch('ecc.tasks.import_dag.select_tables.create_postgres_hook')
+    def test_uses_dag_run_id_when_context_available(
+        self, mock_create_hook, MockBG, mock_get_ctx, mock_set_corr_id
+    ):
+        """run_id extrait du dag_run réel quand le contexte Airflow est disponible."""
+        from ecc.tasks.import_dag.select_tables import select_tables
+
+        mock_create_hook.return_value.get_records.return_value = []
+        instance = MockBG.return_value
+        instance.get_active_schema.return_value = 'splus_blue'
+        instance.get_target_schema.return_value = 'splus_green'
+        MockBG.OFFLINE_SUFFIX = '_offline'
+        instance.schema_exists.return_value = True
+
+        mock_dag_run = MagicMock()
+        mock_dag_run.run_id = 'manual__2026-03-09T10:00:00'
+        mock_get_ctx.return_value = {'dag_run': mock_dag_run}
+
+        select_tables.function()
+
+        mock_set_corr_id.assert_called_once_with('manual__2026-03-09T10:00:00')
+
+
 class TestSelectEccTables:
 
     def test_returns_one_row_per_table(self):
