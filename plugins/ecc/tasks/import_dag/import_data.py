@@ -1,5 +1,6 @@
 """Task d'import Oracle → PostgreSQL pour une table ECC."""
 import logging
+from datetime import timedelta
 from typing import Dict
 
 from airflow.sdk import task
@@ -10,7 +11,12 @@ from ecc.infrastructure.config.settings import get_ecc_batch_size
 logger = logging.getLogger(__name__)
 
 
-@task(task_id='import_ecc_data', multiple_outputs=False)
+@task(
+    task_id='import_ecc_data',
+    retries=2,
+    retry_delay=timedelta(seconds=30),
+    multiple_outputs=False,
+)
 def import_data(table_config: Dict) -> Dict:
     """
     Importe une table Oracle SAP ECC vers PostgreSQL via UPSERT.
