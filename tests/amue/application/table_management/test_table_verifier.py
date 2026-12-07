@@ -1069,6 +1069,77 @@ class TestVerifyStructureErrorMessages:
         assert '[ConnectionError]' in result['error']
 
 
+class TestTableVerifierVerifyStructureNoPrimaryKey:
+    @patch('amue.application.table_management.table_verifier.resolve_postgres_hook')
+    @patch('amue.application.table_management.table_verifier.get_structure_fetcher')
+    def test_warns_when_no_primary_key_found_anywhere(self, mock_get_fetcher, mock_create_hook, caplog):
+        """Ni l'API ni la config n'ont de PK -> avertissement loggé, pas d'erreur."""
+        mock_postgres_hook = MagicMock()
+        mock_postgres_hook.get_first.return_value = (True,)
+        mock_create_hook.return_value = mock_postgres_hook
+
+        mock_fetcher = MagicMock()
+        mock_fetcher.fetch_structure.return_value = [{'name': 'id', 'type_postgres': 'INTEGER', 'type_original': 'int'}]
+        mock_fetcher.fetch_primary_keys.return_value = ''
+        mock_get_fetcher.return_value = mock_fetcher
+
+        from amue.application.table_management.table_verifier import AMUETableVerifier
+
+        mock_api_hook = MagicMock()
+        verifier = AMUETableVerifier(mock_api_hook)
+
+        table_info = {
+            'table_name': 'CSKS',
+            'primary_key': '',
+            'fingerprint_API': '',
+            'fingerprint_local': '',
+        }
+
+        with caplog.at_level('WARNING'):
+            result = verifier.verify_structure(table_info)
+
+        assert result['status'] == 'success'
+        assert result['primary_keys'] == ''
+        assert any('Aucune clé primaire trouvée' in m for m in caplog.messages)
+
+
+class TestTableVerifierVerifyTableStructureError:
+    @patch('amue.application.table_management.table_verifier.resolve_postgres_hook')
+    @patch('amue.application.table_management.table_verifier.get_structure_fetcher')
+    def test_structure_error_short_circuits_with_structure_phase(self, mock_get_fetcher, mock_create_hook):
+        """verify_status OK mais verify_structure en erreur -> phase='structure'."""
+        from amue.application.table_management.table_verifier import AMUETableVerifier
+
+        mock_api_hook = MagicMock()
+        verifier = AMUETableVerifier(mock_api_hook)
+
+        table_info = {
+            'table_name': 'CSKS',
+            'current_status': {'status': 'OK'},
+            'primary_key': 'id',
+            'fingerprint_API': '',
+            'fingerprint_local': '',
+        }
+
+        with patch.object(verifier, '_fetch_structure', side_effect=RuntimeError("API indisponible")):
+            result = verifier.verify_table(table_info)
+
+        assert result['status'] == 'error'
+        assert result['phase'] == 'structure'
+        assert 'API indisponible' in result['error']
+
+
+class TestTableVerifierSplitColumnDefsWrapper:
+    @patch('amue.application.table_management.table_verifier.resolve_postgres_hook')
+    @patch('amue.application.table_management.table_verifier.get_structure_fetcher')
+    def test_delegates_to_split_column_defs(self, mock_get_fetcher, mock_create_hook):
+        from amue.application.table_management.table_verifier import AMUETableVerifier
+
+        result = AMUETableVerifier._split_column_defs('id INTEGER,name VARCHAR(50)')
+
+        assert result == ['id INTEGER', 'name VARCHAR(50)']
+
+
 class TestTableVerifierVerifyStructureException:
     """Tests pour la gestion d'exceptions dans verify_structure"""
 
