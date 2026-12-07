@@ -9,23 +9,33 @@ from typing import Any, Callable, Dict
 logger = logging.getLogger(__name__)
 
 
-def enrich_context_with_failed_tasks(context: Dict[str, Any], dag_label: str = '') -> None:
+def enrich_context_with_failed_tasks(context: Dict[str, Any], dag_label: str = '') -> Dict[str, Any]:
     """
-    Enrichit le contexte Airflow avec la liste des tâches en échec.
+    Enrichit le contexte Airflow avec la liste des tâches en échec et retourne
+    le rapport correspondant.
 
     Appelé au niveau DAG (on_failure_callback) quand ``exception`` est absent
     du contexte (cas DAG-level vs task-level).
 
     Args:
-        context:   Contexte Airflow (modifié en place).
+        context:   Contexte Airflow (modifié en place via ``setdefault`` — les
+                    appelants historiques qui ignorent la valeur de retour et
+                    lisent ``context`` directement continuent de fonctionner).
         dag_label: Libellé du système pour le message de fallback (ex: ``'ECC'``).
+
+    Returns:
+        Le rapport construit : ``{}`` si rien à enrichir (exception task-level
+        déjà présente, ou pas de dag_run), sinon ``{'error_message', 'error_type',
+        ['failed_tasks']}``.
     """
     if context.get('exception'):
-        return  # contexte task-level : exception déjà présente, rien à enrichir
+        return {}  # contexte task-level : exception déjà présente, rien à enrichir
 
     dag_run = context.get('dag_run')
     if not dag_run:
-        return
+        return {}
+
+    report: Dict[str, Any] = {}
 
     try:
         failed_tis = dag_run.get_task_instances(state='failed')
@@ -38,8 +48,10 @@ def enrich_context_with_failed_tasks(context: Dict[str, Any], dag_label: str = '
             f"{ti.task_id}[{ti.map_index}]" if getattr(ti, 'map_index', -1) >= 0 else ti.task_id
             for ti in failed_tis
         ]
-        context.setdefault('error_message', f"Tâches en échec : {', '.join(failed_names)}")
-        context['failed_tasks'] = [
+        report['error_message'] = context.setdefault(
+            'error_message', f"Tâches en échec : {', '.join(failed_names)}"
+        )
+        report['failed_tasks'] = context['failed_tasks'] = [
             {
                 'task_id': ti.task_id,
                 'map_index': getattr(ti, 'map_index', -1),
@@ -49,12 +61,14 @@ def enrich_context_with_failed_tasks(context: Dict[str, Any], dag_label: str = '
         ]
     else:
         prefix = f"DAG {dag_label}" if dag_label else "DAG"
-        context.setdefault(
+        report['error_message'] = context.setdefault(
             'error_message',
             f"Le {prefix} a échoué — consulter les logs des tâches pour le détail"
         )
 
-    context.setdefault('error_type', 'DAGFailure')
+    report['error_type'] = context.setdefault('error_type', 'DAGFailure')
+
+    return report
 
 
 def notify_error_safe(context: Dict[str, Any], service_factory: Callable[[], Any], dag_label: str = '') -> bool:
