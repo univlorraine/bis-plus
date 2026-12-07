@@ -428,6 +428,164 @@ class TestTableFilterLoadConfig:
             AMUETableFilter()
 
 
+class TestTableFilterDefensiveGuards:
+    """Tests pour les gardes défensives sur des entrées malformées."""
+
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    def test_split_by_enable_skips_non_dict_entries(self):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        tables_config = ['not_a_dict', {'table_name': 'CSKS'}]
+        filter_obj = AMUETableFilter(tables_config=tables_config)
+
+        enabled, disabled = filter_obj._split_by_enable_status()
+
+        assert len(enabled) == 1
+        assert enabled[0]['table_name'] == 'CSKS'
+
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    def test_check_tables_exist_skips_non_dict_and_no_name_entries(self):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        tables_config = []
+        filter_obj = AMUETableFilter(tables_config=tables_config)
+
+        missing = filter_obj._check_tables_exist_in_status(
+            {'CSKS': {'status': 'OK'}},
+            ['not_a_dict', {'no_table_name': True}, {'table_name': 'CSKS'}],
+        )
+
+        assert missing == []
+
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    def test_filter_tables_skips_enabled_entries_without_table_name(self):
+        """Une entrée dict mais sans 'table_name' passe _split_by_enable_status (qui ne
+        vérifie que isinstance dict) mais est ignorée par filter_tables lui-même."""
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        filter_obj = AMUETableFilter(tables_config=[])
+        filter_obj.tables_config = [{'enable': True}, {'table_name': 'CSKS', 'delta': ''}]
+
+        result = filter_obj.filter_tables({'CSKS': {'status': 'OK', 'mode': 'FULL'}})
+
+        assert len(result) == 1
+        assert result[0]['table_name'] == 'CSKS'
+
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    def test_filter_tables_logs_skip_when_should_not_process(self):
+        """Si _should_process_table renvoie False, la table est journalisée 'Skip' et exclue."""
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        filter_obj = AMUETableFilter(tables_config=[{'table_name': 'CSKS', 'delta': ''}])
+        filter_obj._should_process_table = MagicMock(return_value=False)
+
+        result = filter_obj.filter_tables({'CSKS': {'status': 'OK', 'mode': 'FULL'}})
+
+        assert result == []
+
+
+class TestTableFilterNotificationServiceInit:
+    def test_init_instantiates_notification_service_when_available(self):
+        """Quand NotificationService est disponible (pas None), __init__ l'instancie."""
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        mock_service_cls = MagicMock()
+        with patch('amue.application.table_management.table_filter.NotificationService', mock_service_cls):
+            filter_obj = AMUETableFilter(tables_config=[])
+
+        assert filter_obj.notification_service == mock_service_cls.return_value
+        mock_service_cls.assert_called_once()
+
+
+class TestTableFilterSendMissingTablesNotification:
+    """Tests pour _send_missing_tables_notification (deux chemins : service dispo / fallback)."""
+
+    def test_uses_notification_service_when_available(self):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        mock_service_cls = MagicMock()
+        with patch('amue.application.table_management.table_filter.NotificationService', mock_service_cls):
+            filter_obj = AMUETableFilter(tables_config=[{'table_name': 'CSKS'}])
+
+        filter_obj._send_missing_tables_notification(['CSKS'], {'OTHER': {'status': 'OK'}})
+
+        filter_obj.notification_service.notify_error.assert_called_once()
+        error_data = filter_obj.notification_service.notify_error.call_args[0][0]
+        assert error_data['error_type'] == 'TableNotFoundError'
+
+    def test_notify_error_failure_is_logged_and_swallowed(self):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        mock_service_cls = MagicMock()
+        with patch('amue.application.table_management.table_filter.NotificationService', mock_service_cls):
+            filter_obj = AMUETableFilter(tables_config=[{'table_name': 'CSKS'}])
+        filter_obj.notification_service.notify_error.side_effect = Exception("SMTP down")
+
+        # Ne doit pas lever malgré l'échec d'envoi
+        filter_obj._send_missing_tables_notification(['CSKS'], {'OTHER': {'status': 'OK'}})
+
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    @patch('amue.application.table_management.table_filter.send_failure_notification')
+    def test_fallback_uses_send_failure_notification_when_service_unavailable(self, mock_send_failure):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        filter_obj = AMUETableFilter(tables_config=[{'table_name': 'CSKS'}])
+
+        filter_obj._send_missing_tables_notification(['CSKS'], {'OTHER': {'status': 'OK'}})
+
+        mock_send_failure.assert_called_once()
+
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    @patch('amue.application.table_management.table_filter.send_failure_notification')
+    def test_fallback_failure_is_logged_and_swallowed(self, mock_send_failure):
+        """send_failure_notification lève -> loggé, pas propagé (best-effort)."""
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        mock_send_failure.side_effect = Exception("pas de contexte Airflow")
+        filter_obj = AMUETableFilter(tables_config=[{'table_name': 'CSKS'}])
+
+        # Ne doit pas lever malgré l'échec du fallback
+        filter_obj._send_missing_tables_notification(['CSKS'], {'OTHER': {'status': 'OK'}})
+
+
+class TestTableFilterBuildMissingTablesErrorMessage:
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    def test_truncates_available_tables_list_beyond_twenty(self):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        filter_obj = AMUETableFilter(tables_config=[{'table_name': 'CSKS'}])
+        current_status = {f'TABLE{i}': {'status': 'OK'} for i in range(25)}
+
+        message = filter_obj._build_missing_tables_error_message(['UNKNOWN'], current_status)
+
+        assert 'et 5 autres tables' in message
+
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    def test_no_truncation_message_with_twenty_or_fewer(self):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        filter_obj = AMUETableFilter(tables_config=[{'table_name': 'CSKS'}])
+        current_status = {f'TABLE{i}': {'status': 'OK'} for i in range(10)}
+
+        message = filter_obj._build_missing_tables_error_message(['UNKNOWN'], current_status)
+
+        assert 'autres tables' not in message
+
+
+class TestTableFilterLoadLastReportStart:
+    @patch('amue.application.table_management.table_filter.NotificationService', None)
+    @patch('common.application.admin_state_manager.AdminStateManager')
+    def test_returns_empty_string_when_admin_state_manager_raises(self, mock_admin_cls):
+        from amue.application.table_management.table_filter import AMUETableFilter
+
+        mock_admin_cls.return_value.get_last_report_start.side_effect = Exception("DB indisponible")
+
+        filter_obj = AMUETableFilter(tables_config=[])
+        result = filter_obj._load_last_report_start()
+
+        assert result == ''
+
+
 class TestTableFilterEnableAttribute:
     """Tests pour l'attribut 'enable' des tables"""
 
