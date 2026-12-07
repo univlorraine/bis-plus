@@ -240,6 +240,30 @@ class TestDataImporterIntegration:
 
     @patch('amue.application.pipeline.data_importer.get_data_streamer')
     @patch('amue.application.pipeline.data_importer.VarMgr')
+    def test_importer_logs_target_schema_when_provided(self, mock_varmgr, mock_get_streamer, caplog):
+        """target_schema fourni (blue/green) -> log informatif à l'init."""
+        _vars = {
+            'amue_api_max_retries': '3',
+            'amue_api_retry_delay_seconds': '30',
+            'amue_import_batch_size': '5000',
+            'amue_import_parallel_workers': '1',
+        }
+        mock_varmgr.get.side_effect = lambda key, default=None: _vars.get(key, default)
+        mock_varmgr.get_required.side_effect = lambda key, error_msg=None: _vars[key]
+        mock_varmgr.get_int.side_effect = lambda key, default=None, min_value=None, max_value=None: int(
+            mock_varmgr.get(key, default)
+        )
+
+        from amue.application.pipeline.data_importer import AMUEDataImporter
+
+        mock_api_hook = MagicMock()
+        with caplog.at_level('INFO'):
+            AMUEDataImporter(mock_api_hook, target_schema='splus_blue')
+
+        assert any('splus_blue' in m for m in caplog.messages)
+
+    @patch('amue.application.pipeline.data_importer.get_data_streamer')
+    @patch('amue.application.pipeline.data_importer.VarMgr')
     def test_importer_missing_universite(self, mock_varmgr, mock_get_streamer):
         """Test avec variable universite manquante — propagée depuis la factory"""
         from airflow.exceptions import AirflowException
@@ -574,3 +598,152 @@ class TestQueueBasedInsertion:
         assert len(mock_workers) == 3
         for w in mock_workers:
             w.close_connection.assert_called_once()
+
+
+class TestImportTablePublicMethod:
+    """Tests pour la méthode publique import_table (orchestration complète).
+
+    TracingContext réel démarre tracemalloc globalement (process-wide) et ne
+    l'arrête jamais entre les tests -> pollue test_tracing.py::MemoryTracker qui
+    suppose un état tracemalloc propre. On le mocke systématiquement ici."""
+
+    @pytest.fixture(autouse=True)
+    def mock_tracing_context(self):
+        with patch('amue.application.pipeline.data_importer.TracingContext') as MockCtx:
+            MockCtx.return_value.__enter__.return_value = MagicMock()
+            yield MockCtx
+
+    def _make_importer(self, mock_varmgr):
+        _vars = {
+            'amue_api_max_retries': '3',
+            'amue_api_retry_delay_seconds': '30',
+            'amue_import_batch_size': '5000',
+            'amue_import_parallel_workers': '1',
+        }
+        mock_varmgr.get.side_effect = lambda key, default=None: _vars.get(key, default)
+        mock_varmgr.get_required.side_effect = lambda key, error_msg=None: _vars[key]
+        mock_varmgr.get_int.side_effect = lambda key, default=None, min_value=None, max_value=None: int(
+            mock_varmgr.get(key, default)
+        )
+
+        from amue.application.pipeline.data_importer import AMUEDataImporter
+        mock_api_hook = MagicMock()
+        with patch('amue.application.pipeline.data_importer.get_data_streamer'):
+            importer = AMUEDataImporter(mock_api_hook)
+        importer._config_validator = MagicMock()
+        importer.inserter = MagicMock()
+        return importer
+
+    @patch('amue.application.pipeline.data_importer.VarMgr')
+    def test_success_uses_config_primary_keys_and_returns_full_result(self, mock_varmgr):
+        importer = self._make_importer(mock_varmgr)
+        importer._config_validator.get_primary_keys.return_value = ['bukrs', 'kostl']
+        importer._stream_and_insert = MagicMock(return_value=(
+            10, 2, 12,
+            [{'duration_seconds': 1.0}, {'duration_seconds': 2.0}],
+        ))
+
+        result = importer.import_table(
+            'CSKS', ['bukrs', 'kostl', 'datab'], ['ignored_param_pk'],
+            {'import_type': 'delta', 'fingerprint_API': 'fp1', 'fingerprint_local': 'fp2', 'table_finish': 'x'}
+        )
+
+        assert result['table_name'] == 'CSKS'
+        assert result['rows_inserted'] == 10
+        assert result['rows_updated'] == 2
+        assert result['rows_fetched'] == 12
+        assert result['import_type'] == 'delta'
+        assert result['fingerprint_API'] == 'fp1'
+        assert result['fingerprint_local'] == 'fp2'
+        assert result['table_finish'] == 'x'
+        assert result['status'] == 'success'
+        assert result['batch_count'] == 2
+        assert result['total_duration_seconds'] == 3.0
+        assert result['avg_batch_duration'] == 1.5
+        assert 'correlation_id' in result
+
+        # Les PKs de config priment sur le paramètre
+        call_args = importer._stream_and_insert.call_args[0]
+        assert call_args[2] == ['bukrs', 'kostl']
+        importer.inserter.close_connection.assert_called_once()
+
+    @patch('amue.application.pipeline.data_importer.VarMgr')
+    def test_falls_back_to_parameter_primary_keys_when_no_config(self, mock_varmgr):
+        importer = self._make_importer(mock_varmgr)
+        importer._config_validator.get_primary_keys.return_value = []
+        importer._stream_and_insert = MagicMock(return_value=(1, 0, 1, []))
+
+        result = importer.import_table('CSKS', ['bukrs'], ['bukrs'], {'import_type': 'full'})
+
+        assert result['status'] == 'success'
+        assert result['batch_count'] == 0
+        assert result['avg_batch_duration'] == 0
+        call_args = importer._stream_and_insert.call_args[0]
+        assert call_args[2] == ['bukrs']
+
+    @patch('amue.application.pipeline.data_importer.VarMgr')
+    def test_raises_data_error_when_no_primary_key_available(self, mock_varmgr):
+        from amue.domain.exceptions import AMUEDataError
+        importer = self._make_importer(mock_varmgr)
+        importer._config_validator.get_primary_keys.return_value = []
+
+        with pytest.raises(AMUEDataError, match="sans primary_key"):
+            importer.import_table('CSKS', ['bukrs'], [], {'import_type': 'full'})
+
+        importer.inserter.close_connection.assert_called_once()
+
+    @pytest.mark.parametrize('exc_class', [
+        'amue.domain.exceptions.AMUEImportError',
+        'amue.domain.exceptions.AMUEDataError',
+        'amue.domain.exceptions.AMUEDatabaseError',
+        'amue.domain.exceptions.AMUEBatchError',
+    ])
+    @patch('amue.application.pipeline.data_importer.VarMgr')
+    def test_amue_exceptions_propagate_unchanged(self, mock_varmgr, exc_class):
+        import importlib
+        module_path, class_name = exc_class.rsplit('.', 1)
+        exc_type = getattr(importlib.import_module(module_path), class_name)
+
+        importer = self._make_importer(mock_varmgr)
+        importer._config_validator.get_primary_keys.return_value = ['bukrs']
+        importer._stream_and_insert = MagicMock(side_effect=exc_type("erreur spécifique"))
+
+        with pytest.raises(exc_type, match="erreur spécifique"):
+            importer.import_table('CSKS', ['bukrs'], ['bukrs'], {'import_type': 'full'})
+
+        importer.inserter.close_connection.assert_called_once()
+
+    @patch('amue.application.pipeline.data_importer.VarMgr')
+    def test_airflow_exception_propagates_unchanged(self, mock_varmgr):
+        from airflow.exceptions import AirflowException
+        importer = self._make_importer(mock_varmgr)
+        importer._config_validator.get_primary_keys.return_value = ['bukrs']
+        importer._stream_and_insert = MagicMock(side_effect=AirflowException("échec Airflow"))
+
+        with pytest.raises(AirflowException, match="échec Airflow"):
+            importer.import_table('CSKS', ['bukrs'], ['bukrs'], {'import_type': 'full'})
+
+        importer.inserter.close_connection.assert_called_once()
+
+    def test_queue_put_safe_delegates_to_pipeline(self):
+        """_queue_put_safe (statique, rétrocompatibilité) délègue à DataImportPipeline."""
+        from amue.application.pipeline.data_importer import AMUEDataImporter
+
+        mock_queue = MagicMock()
+        mock_event = MagicMock()
+        with patch('amue.application.pipeline.data_importer.DataImportPipeline') as MockPipeline:
+            AMUEDataImporter._queue_put_safe(mock_queue, 'item', mock_event, timeout=2.0)
+
+        MockPipeline._queue_put_safe.assert_called_once_with(mock_queue, 'item', mock_event, 2.0)
+
+    @patch('amue.application.pipeline.data_importer.VarMgr')
+    def test_unexpected_exception_wrapped_in_amue_import_error(self, mock_varmgr):
+        from amue.domain.exceptions import AMUEImportError
+        importer = self._make_importer(mock_varmgr)
+        importer._config_validator.get_primary_keys.return_value = ['bukrs']
+        importer._stream_and_insert = MagicMock(side_effect=RuntimeError("boom inattendu"))
+
+        with pytest.raises(AMUEImportError, match="Erreur inattendue.*CSKS"):
+            importer.import_table('CSKS', ['bukrs'], ['bukrs'], {'import_type': 'full'})
+
+        importer.inserter.close_connection.assert_called_once()
