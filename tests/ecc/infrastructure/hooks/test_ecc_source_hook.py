@@ -106,6 +106,40 @@ class TestGetDriver:
                 with pytest.raises(ImportError, match="pyodbc"):
                     _get_driver('mssql')
 
+    def test_falls_back_to_cx_oracle_when_oracledb_missing(self):
+        """oracledb absent mais cx_Oracle disponible -> fallback sur cx_Oracle."""
+        import builtins
+        import sys
+        from ecc.infrastructure.hooks.ecc_source_hook import _get_driver
+
+        fake_cx_oracle = MagicMock()
+        real_import = builtins.__import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == 'oracledb':
+                raise ImportError("no module named oracledb")
+            if name == 'cx_Oracle':
+                return fake_cx_oracle
+            return real_import(name, *args, **kwargs)
+
+        with patch.dict('sys.modules', {'oracledb': None, 'cx_Oracle': None}):
+            sys.modules.pop('oracledb', None)
+            sys.modules.pop('cx_Oracle', None)
+            with patch('builtins.__import__', side_effect=fake_import):
+                driver = _get_driver('oracle')
+
+        assert driver is fake_cx_oracle
+
+    def test_raises_when_both_oracle_drivers_missing(self):
+        from ecc.infrastructure.hooks.ecc_source_hook import _get_driver
+        import sys
+        with patch.dict('sys.modules', {'oracledb': None, 'cx_Oracle': None}):
+            sys.modules.pop('oracledb', None)
+            sys.modules.pop('cx_Oracle', None)
+            with patch('builtins.__import__', side_effect=ImportError):
+                with pytest.raises(ImportError, match="Aucun driver Oracle"):
+                    _get_driver('oracle')
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # _build_connect_kwargs : Oracle
