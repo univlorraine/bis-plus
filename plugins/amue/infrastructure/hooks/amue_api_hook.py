@@ -446,8 +446,13 @@ class AMUEAPIHook:
                 self.access_token = None
                 self.get_oauth_token()
                 token_refreshed = True
-                # Relance pour retry avec nouveau token
-                raise requests.exceptions.HTTPError(response=response)
+                # Relance pour retry avec nouveau token. Ne PAS lever HTTPError(response=...) :
+                # categorize_error() classerait un 401 en CLIENT_ERROR (max_retries=0), donc
+                # jamais retenté. Une exception générique est catégorisée UNKNOWN (max_retries=3).
+                # Si le 401 persiste malgré le nouveau token (credentials invalides, pas juste
+                # expirés), la 2e tentative retombe sur raise_for_status() ci-dessous (token_refreshed
+                # déjà True) -> vraie HTTPError(401) -> CLIENT_ERROR -> échec immédiat, pas de boucle.
+                raise RuntimeError("Token OAuth renouvelé après 401 — nouvelle tentative requise")
 
             response.raise_for_status()
 
