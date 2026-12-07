@@ -332,7 +332,170 @@ class TestTableManagementResult:
         assert result.error == 'Table creation failed'
 
 
-class TestTableManagerMetaColumns:
+class TestTableManagerTargetSchemaProperty:
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_target_schema_getter_and_setter(self, mock_create_hook):
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager(target_schema='splus_blue')
+        assert manager.target_schema == 'splus_blue'
+
+        manager.target_schema = 'splus_green'
+        assert manager.target_schema == 'splus_green'
+
+
+class TestTableManagerEnsureMetaColumnsGuards:
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_raises_on_unsafe_table_name(self, mock_create_hook):
+        from amue.domain.exceptions import AMUESchemaError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+
+        with pytest.raises(AMUESchemaError, match="non sécurisé"):
+            manager.ensure_meta_columns("csks; DROP TABLE x")
+
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_raises_on_unsafe_qualified_name(self, mock_create_hook):
+        """target_schema lui-même invalide -> le nom qualifié échoue à la regex DDL."""
+        from amue.domain.exceptions import AMUESchemaError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager(target_schema="bad schema; DROP")
+
+        with pytest.raises(AMUESchemaError, match="non sécurisé pour le DDL"):
+            manager.ensure_meta_columns('csks')
+
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_run_failure_is_logged_and_swallowed(self, mock_create_hook):
+        """Une erreur du hook.run (ALTER TABLE) est journalisée, pas levée (best-effort)."""
+        mock_hook = MagicMock()
+        mock_hook.run.side_effect = Exception("colonne déjà en cours de modification")
+        mock_create_hook.return_value = mock_hook
+
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+
+        # Ne doit pas lever malgré l'échec du ALTER TABLE
+        manager.ensure_meta_columns('csks')
+
+
+class TestTableManagerCreateTableErrorHandling:
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_sql_error_wrapped_in_amue_database_error(self, mock_create_hook):
+        from psycopg2 import ProgrammingError
+        from amue.domain.exceptions import AMUEDatabaseError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        mock_hook = MagicMock()
+        mock_hook.run.side_effect = ProgrammingError("relation already exists")
+        mock_create_hook.return_value = mock_hook
+
+        manager = AMUETableManager()
+        structure_info = {
+            'table_name': 'CSKS',
+            'columns': [{'name': 'id', 'type_postgres': 'INTEGER'}],
+            'primary_keys': 'id',
+            'exists': False,
+        }
+
+        with pytest.raises(AMUEDatabaseError, match="erreur SQL"):
+            manager.manage_table(structure_info)
+
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_value_error_wrapped_in_amue_schema_error(self, mock_create_hook):
+        """Un ValueError levé pendant l'exécution (ex: paramètres invalides) est
+        re-levé en AMUESchemaError, pas propagé brut."""
+        from amue.domain.exceptions import AMUESchemaError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        mock_hook = MagicMock()
+        mock_hook.run.side_effect = ValueError("paramètre invalide")
+        mock_create_hook.return_value = mock_hook
+
+        manager = AMUETableManager()
+        structure_info = {
+            'table_name': 'CSKS',
+            'columns': [{'name': 'id', 'type_postgres': 'INTEGER'}],
+            'primary_keys': 'id',
+            'exists': False,
+        }
+
+        with pytest.raises(AMUESchemaError, match="paramètres invalides"):
+            manager.manage_table(structure_info)
+
+
+class TestBuildCreateTableSqlGuards:
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_raises_on_unsafe_table_name(self, mock_create_hook):
+        from amue.domain.exceptions import AMUESchemaError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+        columns = [{'name': 'id', 'type_postgres': 'INTEGER'}]
+
+        with pytest.raises(AMUESchemaError, match="non sécurisé pour le DDL"):
+            manager._build_create_table_sql("bad; table", columns, 'id')
+
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_raises_on_unsafe_column_name(self, mock_create_hook):
+        from amue.domain.exceptions import AMUESchemaError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+        columns = [{'name': 'id; DROP TABLE x', 'type_postgres': 'INTEGER'}]
+
+        with pytest.raises(AMUESchemaError, match="Nom de colonne non sécurisé"):
+            manager._build_create_table_sql('test_table', columns, 'id')
+
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_raises_on_disallowed_column_type(self, mock_create_hook):
+        from amue.domain.exceptions import AMUESchemaError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+        columns = [{'name': 'id', 'type_postgres': 'TEXT; DROP TABLE x'}]
+
+        with pytest.raises(AMUESchemaError, match="Type PostgreSQL non autorisé"):
+            manager._build_create_table_sql('test_table', columns, 'id')
+
+
+class TestBuildPrimaryKeyConstraintGuards:
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_skips_empty_tokens_in_csv(self, mock_create_hook):
+        """Jetons vides dans la liste CSV (virgules en trop) sont ignorés."""
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+
+        result = manager._build_primary_key_constraint('id,, name,')
+
+        assert result == ',\n    PRIMARY KEY (id, name)'
+
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_raises_on_unsafe_pk_name(self, mock_create_hook):
+        from amue.domain.exceptions import AMUESchemaError
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+
+        with pytest.raises(AMUESchemaError, match="non sécurisé"):
+            manager._build_primary_key_constraint('id; DROP TABLE x')
+
+    @patch('amue.application.table_management.table_manager.resolve_postgres_hook')
+    def test_only_commas_returns_empty_string(self, mock_create_hook):
+        """Chaîne composée uniquement de virgules/espaces -> pk_list vide -> ''."""
+        from amue.application.table_management.table_manager import AMUETableManager
+
+        manager = AMUETableManager()
+
+        result = manager._build_primary_key_constraint(' , , ')
+
+        assert result == ''
+
+
+class TestTableManagerMetaColumnsSqlContent:
     """Tests pour ensure_meta_columns"""
 
     def test_ensure_meta_columns_sql_content(self):
