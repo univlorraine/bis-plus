@@ -76,6 +76,34 @@ class TestSwitchViews:
         mgr.mark_import_completed.assert_called_once_with(target_schema='splus_green')
         assert result['switched'] is True
 
+    def test_no_target_schema_returns_disabled_without_db_access(self):
+        """target_schema absent (blue/green désactivé) -> retour direct, pas d'accès DB."""
+        from amue.tasks.import_dag.switch_views import switch_views
+
+        result = switch_views.function({})
+
+        assert result == {"switched": False, "reason": "bluegreen disabled"}
+
+    @patch('amue.tasks.import_dag.switch_views.ViewSwitcher')
+    @patch('amue.tasks.import_dag.switch_views.BlueGreenManager')
+    def test_custom_views_notification_failure_is_logged_and_does_not_block(self, mock_bgm_cls, mock_vs_cls):
+        """Échec de l'envoi de la notification de vues custom KO -> loggé, switch continue."""
+        from amue.tasks.import_dag.switch_views import switch_views
+
+        mgr = self._make_manager()
+        mock_bgm_cls.return_value = mgr
+        switcher = self._make_switcher()
+        switcher._failed_custom_views_detail = ['v_custom_1.sql']
+        mock_vs_cls.return_value = switcher
+
+        with patch('amue.infrastructure.notifications.notifier.NotificationService') as MockNotif:
+            MockNotif.return_value.notify_switch_custom_views_ko.side_effect = Exception("SMTP down")
+
+            # Ne doit pas lever malgré l'échec de notification
+            result = switch_views.function({'target_schema': 'splus_green'})
+
+        assert result['switched'] is True
+
     @patch('amue.tasks.import_dag.switch_views.ViewSwitcher')
     @patch('amue.tasks.import_dag.switch_views.BlueGreenManager')
     def test_switch_failure_raises_view_switch_error(self, mock_bgm_cls, mock_vs_cls):
