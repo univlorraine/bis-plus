@@ -20,9 +20,34 @@ USAGE :
 
 ================================================================================
 """
+import re
 from typing import Optional
 
 from psycopg2 import sql
+
+_SAFE_IDENTIFIER_RE = re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]*$')
+
+
+def is_safe_identifier(name: str) -> bool:
+    """
+    Vérifie qu'un identifiant nu (colonne, PK, nom de table non qualifié)
+    ne contient que des caractères autorisés pour une interpolation DDL directe.
+
+    N'accepte pas les noms qualifiés (schéma.table) : pas de point autorisé.
+
+    Args:
+        name: Identifiant à valider
+
+    Returns:
+        True si l'identifiant est sûr à interpoler dans du DDL
+
+    Example:
+        >>> is_safe_identifier('csks')
+        True
+        >>> is_safe_identifier('csks; DROP TABLE users')
+        False
+    """
+    return bool(_SAFE_IDENTIFIER_RE.match(name))
 
 
 class SchemaQualifier:
