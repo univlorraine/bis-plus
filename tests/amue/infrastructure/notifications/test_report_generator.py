@@ -91,6 +91,37 @@ class TestGenerateReport:
         assert report['tables_detail'][0]['fingerprint_API'].endswith('...')
 
 
+class TestSaveReport:
+
+    def test_writes_report_to_json_file(self, tmp_path):
+        gen = _make_generator()
+        report = {'total_tables': 1, 'status': 'success'}
+
+        with patch('amue.infrastructure.notifications.report_generator.VarMgr') as MockVarMgr:
+            MockVarMgr.get.return_value = str(tmp_path)
+            gen._save_report(report)
+
+        files = list(tmp_path.glob('import_report_*.json'))
+        assert len(files) == 1
+        import json
+        assert json.loads(files[0].read_text(encoding='utf-8')) == report
+
+    def test_write_failure_is_logged_and_swallowed(self, tmp_path, caplog):
+        gen = _make_generator()
+        report = {'total_tables': 1, 'status': 'success'}
+
+        # Chemin invalide (fichier existant utilisé comme répertoire) -> mkdir échoue
+        blocking_file = tmp_path / 'not_a_dir'
+        blocking_file.write_text('x')
+
+        with patch('amue.infrastructure.notifications.report_generator.VarMgr') as MockVarMgr:
+            MockVarMgr.get.return_value = str(blocking_file)
+            with caplog.at_level('WARNING'):
+                gen._save_report(report)  # Ne doit pas lever
+
+        assert any("Impossible d'archiver" in m for m in caplog.messages)
+
+
 class TestCalculateDuration:
 
     def test_calculates_duration_from_start_time(self):
