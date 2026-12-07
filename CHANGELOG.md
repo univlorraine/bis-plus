@@ -2,37 +2,6 @@
 
 Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
-## [Unreleased]
-
-### Added
-
-- `is_safe_identifier()` ajoutée à `identifier_qualifier.py` : validation partagée des identifiants (table/colonne/PK) avant interpolation dans du DDL, utilisée par `AMUETableManager` et `ECCDataImporter`.
-
-### Changed
-
-- `TableConfigManager` déplacé de `plugins/amue/application/` vers `plugins/common/application/` : il sert AMUE et ECC (`splus_admin.amue_tables` porte les deux sources) et était le seul import croisé `ecc → amue` du dépôt. Déplacement mécanique (imports, `@patch` des tests, tests déplacés dans `tests/common/application/`).
-- `ECCDataImporter` utilise désormais `is_safe_identifier()` partagée au lieu d'une regex dupliquée localement.
-- `enrich_context_with_failed_tasks()` retourne désormais un rapport (`{}` si rien à enrichir, sinon `error_message`/`error_type`/`failed_tasks`) en plus d'enrichir `context` en place : `send_failure_notification` (AMUE) et `send_ecc_failure_notification` (ECC) utilisent ce rapport plutôt que le contexte brut pour `notify_error`.
-- `send_failure_notification`/`send_ecc_failure_notification`/`dag_failure_rollback` : paramètre typé `Context` (Task SDK) au lieu de `Dict[str, Any]`.
-- `import_ecc_data` : ajout de `retries=2, retry_delay=30s` (alignement sur le comportement déjà en place côté AMUE).
-- Hash de structure (`compute_structure_hash_with_pk`) : algorithme aligné sur `md5` (était `sha256`). ⚠️ Invalide les `fingerprint_API`/`fingerprint_local` déjà stockés dans `splus_admin.amue_tables` : au premier `amue_table_setup` après mise à jour, toutes les tables suivies apparaîtront comme ayant changé de structure (statut `blocked`) jusqu'à confirmation manuelle.
-- Migration de plusieurs imports dépréciés vers leurs équivalents Task SDK : `airflow.exceptions.AirflowFailException` → `airflow.sdk.exceptions.AirflowFailException` (AMUE `import_data`), `airflow.exceptions.AirflowSkipException` → `airflow.sdk.exceptions.AirflowSkipException` (`restore_inactive`).
-
-### Fixed
-
-- `AMUETableManager._build_create_table_sql` générait `DROP TABLE IF EXISTS … CASCADE` avant le `CREATE` : une table créée entre le contrôle d'existence et l'exécution était détruite. Remplacé par `CREATE TABLE IF NOT EXISTS` (aucune suppression dans le DDL).
-- `import_data` (AMUE) : la purge `TRUNCATE TABLE {schema}.{table}` était construite en f-string non échappée et exécutée via `hook.run()`. Passe désormais par `psycopg2.sql.Identifier` + exécution via curseur explicite dans une transaction dédiée (incident réel : `hook.run()` traite tout argument non-`str` comme une liste de statements et n'exécutait que le premier fragment d'un `Composed`, d'où `syntax error at end of input`).
-- Vues custom (`refresh_custom_views`) : la règle anti-vue-de-vue interdisait toute lecture `FROM`/`JOIN splus.<n'importe quoi>`, y compris une table réelle hors blue/green (ex. `splus.login`). Restreinte aux seules vues effectivement gérées par le switch blue/green (nom de table du schéma cible recréé en vue dans `splus`).
-- `TableNotFoundError` ne dépend plus de `airflow.exceptions.AirflowException` (violation de la séparation domain/infrastructure) ; hérite désormais de `AMUESchemaError`.
-- `AMUEAPIHook._call_api_with_retry` : après renouvellement du token OAuth sur une erreur 401, le retry ne se déclenchait jamais — l'exception levée pour forcer une nouvelle tentative était catégorisée `CLIENT_ERROR` par le service de retry (`max_retries=0`). Un seul nouvel essai est désormais effectué avec le token renouvelé ; un 401 qui persiste malgré le renouvellement (identifiants invalides, pas juste expirés) échoue toujours immédiatement, sans boucle.
-- `DuplicateDetector` comparait les clés primaires après `strip()` alors que PostgreSQL les compare exactement : sur un `varchar`, `'X'` et `'X '` sont deux valeurs distinctes, et les fusionner produisait un faux doublon bloquant l'import (`AMUEDataError`). Cas réel : `ust12`, où l'API renvoie `von = 'SVRS_GET_VERSION_ENHC_40'` et `'SVRS_GET_VERSION_ENHC_40 '`. Comparaison désormais sur les valeurs brutes (AMUE et ECC, module commun). `docs/OPERATIONS.md` §5.5 documente le cas.
-- ECC `select_tables` : `correlation_id` n'était pas propagé (contrairement à AMUE `init_bluegreen`/`import_data`), ce qui cassait la corrélation des logs pour la première tâche du DAG ECC.
-- `scripts/dev/demo_failures.sh` : utilisait encore la variable Airflow `amue_tables_to_import` (remplacée par `splus_admin.amue_tables`/`TableConfigManager`) pour la démo 1 et la restauration. Passe désormais par `./manage.sh add-table`/`remove-table`.
-
-### Removed
-
-- `config/log_config.py` : jamais chargé (`logging_config_class` vide dans `airflow.cfg`, fichier absent de `docker-compose.yml`), donc sans effet. `CorrelationIdFilter` reste disponible dans `plugins/common/infrastructure/observability/logging_context.py` pour un branchement explicite.
-
 ## [1.0.3] - 2026-10-20
 
 17 commits en avance sur `comunity/community`.
@@ -44,6 +13,7 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Sujets d'email configurables par variable Airflow pour les 8 types de notification AMUE/ECC.
 - Couleurs d'email configurables par variable Airflow (`mail_color_{error,success,sync,rollback,warning}`), partagées AMUE/ECC.
 - Templates de mail migrés vers Jinja2, avec autoescape activé par défaut.
+- `is_safe_identifier()` ajoutée à `identifier_qualifier.py` : validation partagée des identifiants (table/colonne/PK) avant interpolation dans du DDL, utilisée par `AMUETableManager` et `ECCDataImporter`.
 
 ### Changed
 
@@ -54,6 +24,13 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Rollback blue/green déplacé des callbacks email vers `amue.infrastructure.bluegreen_callbacks`.
 - Formatage de date centralisé dans `base_notifier._format_date()`.
 - `manage.sh` et les scripts qu'il invoque (`scripts/install/*.sh`, `scripts/manage/*.sh`) : voir la section Fixed.
+- `TableConfigManager` déplacé de `plugins/amue/application/` vers `plugins/common/application/` : il sert AMUE et ECC (`splus_admin.amue_tables` porte les deux sources) et était le seul import croisé `ecc → amue` du dépôt. Déplacement mécanique (imports, `@patch` des tests, tests déplacés dans `tests/common/application/`).
+- `ECCDataImporter` utilise désormais `is_safe_identifier()` partagée au lieu d'une regex dupliquée localement.
+- `enrich_context_with_failed_tasks()` retourne désormais un rapport (`{}` si rien à enrichir, sinon `error_message`/`error_type`/`failed_tasks`) en plus d'enrichir `context` en place : `send_failure_notification` (AMUE) et `send_ecc_failure_notification` (ECC) utilisent ce rapport plutôt que le contexte brut pour `notify_error`.
+- `send_failure_notification`/`send_ecc_failure_notification`/`dag_failure_rollback` : paramètre typé `Context` (Task SDK) au lieu de `Dict[str, Any]`.
+- `import_ecc_data` : ajout de `retries=2, retry_delay=30s` (alignement sur le comportement déjà en place côté AMUE).
+- Hash de structure (`compute_structure_hash_with_pk`) : algorithme aligné sur `md5` (était `sha256`). ⚠️ Invalide les `fingerprint_API`/`fingerprint_local` déjà stockés dans `splus_admin.amue_tables` : au premier `amue_table_setup` après mise à jour, toutes les tables suivies apparaîtront comme ayant changé de structure (statut `blocked`) jusqu'à confirmation manuelle.
+- Migration de plusieurs imports dépréciés vers leurs équivalents Task SDK : `airflow.exceptions.AirflowFailException` → `airflow.sdk.exceptions.AirflowFailException` (AMUE `import_data`), `airflow.exceptions.AirflowSkipException` → `airflow.sdk.exceptions.AirflowSkipException` (`restore_inactive`).
 
 ### Fixed
 
@@ -103,3 +80,27 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 #### Bruit de sortie
 
 - Suppression des avertissements de dépréciation structlog de la sortie de toutes les commandes `manage.sh` et des 7 scripts externes invoqués (`setup_airflow_config.sh`, `quick_setup.sh`, `fix_config.sh`, `auto_fix.sh`, `quick_fix.sh`, `diagnose.sh`, `test_email.sh`), via `AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR`.
+
+#### Intégrité des données (DDL et purge)
+
+- `AMUETableManager._build_create_table_sql` générait `DROP TABLE IF EXISTS … CASCADE` avant le `CREATE` : une table créée entre le contrôle d'existence et l'exécution était détruite. Remplacé par `CREATE TABLE IF NOT EXISTS` (aucune suppression dans le DDL).
+- `import_data` (AMUE) : la purge `TRUNCATE TABLE {schema}.{table}` était construite en f-string non échappée et exécutée via `hook.run()`. Passe désormais par `psycopg2.sql.Identifier` + exécution via curseur explicite dans une transaction dédiée (incident réel : `hook.run()` traite tout argument non-`str` comme une liste de statements et n'exécutait que le premier fragment d'un `Composed`, d'où `syntax error at end of input`).
+- `DuplicateDetector` comparait les clés primaires après `strip()` alors que PostgreSQL les compare exactement : sur un `varchar`, `'X'` et `'X '` sont deux valeurs distinctes, et les fusionner produisait un faux doublon bloquant l'import (`AMUEDataError`). Cas réel : `ust12`, où l'API renvoie `von = 'SVRS_GET_VERSION_ENHC_40'` et `'SVRS_GET_VERSION_ENHC_40 '`. Comparaison désormais sur les valeurs brutes (AMUE et ECC, module commun). `docs/OPERATIONS.md` §5.5 documente le cas.
+
+#### Notifications, vues et observabilité (suite)
+
+- Vues custom (`refresh_custom_views`) : la règle anti-vue-de-vue interdisait toute lecture `FROM`/`JOIN splus.<n'importe quoi>`, y compris une table réelle hors blue/green (ex. `splus.login`). Restreinte aux seules vues effectivement gérées par le switch blue/green (nom de table du schéma cible recréé en vue dans `splus`).
+- `TableNotFoundError` ne dépend plus de `airflow.exceptions.AirflowException` (violation de la séparation domain/infrastructure) ; hérite désormais de `AMUESchemaError`.
+- ECC `select_tables` : `correlation_id` n'était pas propagé (contrairement à AMUE `init_bluegreen`/`import_data`), ce qui cassait la corrélation des logs pour la première tâche du DAG ECC.
+
+#### API AMUE
+
+- `AMUEAPIHook._call_api_with_retry` : après renouvellement du token OAuth sur une erreur 401, le retry ne se déclenchait jamais — l'exception levée pour forcer une nouvelle tentative était catégorisée `CLIENT_ERROR` par le service de retry (`max_retries=0`). Un seul nouvel essai est désormais effectué avec le token renouvelé ; un 401 qui persiste malgré le renouvellement (identifiants invalides, pas juste expirés) échoue toujours immédiatement, sans boucle.
+
+#### Outils de développement
+
+- `scripts/dev/demo_failures.sh` : utilisait encore la variable Airflow `amue_tables_to_import` (remplacée par `splus_admin.amue_tables`/`TableConfigManager`) pour la démo 1 et la restauration. Passe désormais par `./manage.sh add-table`/`remove-table`.
+
+### Removed
+
+- `config/log_config.py` : jamais chargé (`logging_config_class` vide dans `airflow.cfg`, fichier absent de `docker-compose.yml`), donc sans effet. `CorrelationIdFilter` reste disponible dans `plugins/common/infrastructure/observability/logging_context.py` pour un branchement explicite.
