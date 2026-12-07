@@ -37,7 +37,7 @@ def compute_structure_hash_with_pk(
     else:
         pk_str = 'NO_PRIMARY_KEY'
     full_structure = f"COLUMNS:{columns_str}|PRIMARY_KEYS:{pk_str}"
-    fingerprint = hashlib.sha256(full_structure.encode('utf-8')).hexdigest()
+    fingerprint = hashlib.md5(full_structure.encode('utf-8')).hexdigest()
     logger.info(f"[FINGERPRINT] Colonnes: {len(columns)}, PK: {pk_str}")
     logger.info(f"[FINGERPRINT] Hash: {fingerprint}")
     return fingerprint
