@@ -5,7 +5,7 @@ from typing import Dict, List
 from airflow.exceptions import AirflowException
 from airflow.sdk import task
 
-from amue.application.table_config_manager import TableConfigManager
+from common.application.table_config_manager import TableConfigManager
 from common.application.bluegreen.bluegreen_manager import BlueGreenManager
 from common.tasks.selected_tables import require_selected_tables
 from ecc.infrastructure.config.settings import ECCDefaults

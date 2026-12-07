@@ -522,7 +522,7 @@ class TestTableVerifierSavePrimaryKeys:
 
     @patch('amue.application.table_management.table_verifier.resolve_postgres_hook')
     @patch('amue.application.table_management.table_verifier.get_structure_fetcher')
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_save_primary_keys_success(self, mock_tcm_cls, mock_get_fetcher, mock_create_hook):
         """Sauvegarde des PKs via TableConfigManager"""
 
@@ -548,13 +548,13 @@ class TestTableVerifierSavePrimaryKeys:
         mock_api_hook = MagicMock()
         verifier = AMUETableVerifier(mock_api_hook)
 
-        with patch('amue.application.table_config_manager.TableConfigManager') as mock_tcm_cls:
+        with patch('common.application.table_config_manager.TableConfigManager') as mock_tcm_cls:
             verifier._save_primary_keys('CSKS', '')
             mock_tcm_cls.assert_not_called()
 
     @patch('amue.application.table_management.table_verifier.resolve_postgres_hook')
     @patch('amue.application.table_management.table_verifier.get_structure_fetcher')
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_verify_structure_calls_save_pks(self, mock_tcm_cls, mock_get_fetcher, mock_create_hook):
         """verify_structure appelle _save_primary_keys après récupération API"""
 

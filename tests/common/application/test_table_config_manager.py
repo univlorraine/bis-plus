@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 
 def make_manager(mock_hook=None):
-    from amue.application.table_config_manager import TableConfigManager
+    from common.application.table_config_manager import TableConfigManager
     if mock_hook is None:
         mock_hook = MagicMock()
     return TableConfigManager(postgres_hook=mock_hook), mock_hook
@@ -101,7 +101,7 @@ class TestTableConfigManagerGetTableMetadata:
 class TestTableConfigManagerSaveTablesConfig:
     """Tests pour save_tables_config"""
 
-    @patch('amue.application.table_config_manager.execute_values')
+    @patch('common.application.table_config_manager.execute_values')
     def test_save_tables_config_batch(self, mock_execute_values):
         """UPDATE batch de plusieurs tables via execute_values"""
         manager, hook = make_manager()
@@ -127,7 +127,7 @@ class TestTableConfigManagerSaveTablesConfig:
 
         hook.get_conn.assert_not_called()
 
-    @patch('amue.application.table_config_manager.execute_values')
+    @patch('common.application.table_config_manager.execute_values')
     def test_save_tables_config_raises_on_error(self, mock_execute_values):
         """Propagation de l'exception si erreur BDD"""
         manager, hook = make_manager()
@@ -211,7 +211,7 @@ class TestTableConfigManagerRowToDict:
 
     def test_row_to_dict_basic(self):
         """Conversion de base sans champs null"""
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
 
         row = ('CSKS', True, 'BUKRS', 'AEDAT', 'fp_api', 'fp_local')
         result = TableConfigManager._row_to_dict(row)
@@ -226,7 +226,7 @@ class TestTableConfigManagerRowToDict:
 
     def test_row_to_dict_none_fields_become_empty(self):
         """primary_key, delta, fingerprints à None → chaîne vide"""
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
 
         row = ('CSKS', True, None, None, None, None)
         result = TableConfigManager._row_to_dict(row)
@@ -238,7 +238,7 @@ class TestTableConfigManagerRowToDict:
 
     def test_row_to_dict_includes_ecc_query(self):
         """ecc_query présent (8ème colonne) est remonté tel quel"""
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
 
         row = ('CSKS', True, 'BUKRS', 'AEDAT', 'fp_api', 'fp_local', 'ready', 'SELECT * FROM t')
         result = TableConfigManager._row_to_dict(row)
@@ -247,7 +247,7 @@ class TestTableConfigManagerRowToDict:
 
     def test_row_to_dict_ecc_query_absent_defaults_none(self):
         """Ligne sans ecc_query (6 colonnes, ancien format) → None, pas d'erreur"""
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
 
         row = ('CSKS', True, 'BUKRS', 'AEDAT', 'fp_api', 'fp_local')
         result = TableConfigManager._row_to_dict(row)

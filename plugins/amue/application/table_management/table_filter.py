@@ -339,7 +339,7 @@ class AMUETableFilter:
 
     def _load_config(self) -> List[Dict]:
         """Charge la configuration des tables et le last_report_start depuis la BDD."""
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
         tables_config = TableConfigManager().get_tables_config()
 
         if not tables_config:

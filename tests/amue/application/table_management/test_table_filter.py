@@ -26,7 +26,7 @@ class TestTableFilterInit:
 
     @patch('amue.application.table_management.table_filter.NotificationService', None)
     @patch('common.application.admin_state_manager.AdminStateManager')
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_init_load_config(self, mock_tcm_cls, mock_admin_cls):
         """Initialisation charge la config et last_report_start depuis la BDD"""
         mock_tcm = MagicMock()
@@ -387,7 +387,7 @@ class TestTableFilterLoadConfig:
 
     @patch('amue.application.table_management.table_filter.NotificationService', None)
     @patch('common.application.admin_state_manager.AdminStateManager')
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_load_config_from_db(self, mock_tcm_cls, mock_admin_cls):
         """Charge une configuration depuis la BDD"""
         mock_tcm = MagicMock()
@@ -410,7 +410,7 @@ class TestTableFilterLoadConfig:
 
     @patch('amue.application.table_management.table_filter.NotificationService', None)
     @patch('common.application.admin_state_manager.AdminStateManager')
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_load_config_empty(self, mock_tcm_cls, mock_admin_cls):
         """Config vide lève ValueError (aucune table configurée)"""
         import pytest

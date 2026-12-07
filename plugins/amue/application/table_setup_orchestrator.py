@@ -28,7 +28,7 @@ from typing import Dict
 from amue.infrastructure.hooks.amue_api_hook import AMUEAPIHook
 from amue.application.table_management.table_verifier import AMUETableVerifier
 from amue.application.table_management.table_manager import AMUETableManager
-from amue.application.table_config_manager import TableConfigManager
+from common.application.table_config_manager import TableConfigManager
 
 logger = logging.getLogger(__name__)
 

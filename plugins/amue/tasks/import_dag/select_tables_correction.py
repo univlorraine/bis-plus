@@ -8,7 +8,7 @@ from airflow.sdk import task
 from amue.infrastructure.hooks.amue_api_hook import AMUEAPIHook
 from amue.application.table_management.table_filter import AMUETableFilter
 from amue.application.api_source_factory import get_status_checker
-from amue.application.table_config_manager import TableConfigManager
+from common.application.table_config_manager import TableConfigManager
 from common.tasks.selected_tables import require_selected_tables
 
 logger = logging.getLogger(__name__)

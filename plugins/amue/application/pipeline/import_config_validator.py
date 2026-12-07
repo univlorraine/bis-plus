@@ -10,7 +10,7 @@ from typing import List
 
 import psycopg2
 
-from amue.application.table_config_manager import TableConfigManager
+from common.application.table_config_manager import TableConfigManager
 
 logger = logging.getLogger(__name__)
 

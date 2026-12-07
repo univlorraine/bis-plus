@@ -5,7 +5,7 @@ from typing import Dict, List
 from airflow.exceptions import AirflowException
 from airflow.sdk import task
 
-from amue.application.table_config_manager import TableConfigManager
+from common.application.table_config_manager import TableConfigManager
 
 logger = logging.getLogger(__name__)
 

@@ -52,7 +52,7 @@ _log = logging.getLogger(__name__)
 def _fetch_available_tables() -> tuple[list[str], list[str]]:
     """Retourne (tables_activées, tables_désactivées) depuis splus_admin.amue_tables."""
     try:
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
         tables = TableConfigManager().get_tables_config()
         enabled = [t['table_name'] for t in tables if t['enable']]
         disabled = [t['table_name'] for t in tables if not t['enable']]

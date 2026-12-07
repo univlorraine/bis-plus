@@ -74,7 +74,7 @@ def _fetch_discovered_tables() -> list:
     """
     from amue.infrastructure.hooks.amue_api_hook import AMUEAPIHook
     from amue.application.api_source_factory import get_status_checker
-    from amue.application.table_config_manager import TableConfigManager
+    from common.application.table_config_manager import TableConfigManager
 
     checker = get_status_checker(AMUEAPIHook())
     available = set(checker.get_current_status().keys())

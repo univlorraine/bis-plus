@@ -4,7 +4,7 @@ from typing import Dict, List
 
 from airflow.sdk import task
 
-from amue.application.table_config_manager import TableConfigManager
+from common.application.table_config_manager import TableConfigManager
 from common.application.bluegreen.bluegreen_manager import BlueGreenManager
 
 logger = logging.getLogger(__name__)

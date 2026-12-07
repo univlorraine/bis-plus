@@ -5,7 +5,7 @@ from typing import Dict, List
 
 from airflow.sdk import task
 
-from amue.application.table_config_manager import TableConfigManager
+from common.application.table_config_manager import TableConfigManager
 from common.infrastructure.config.airflow_helpers import AirflowVariableManager as VarMgr
 
 logger = logging.getLogger(__name__)

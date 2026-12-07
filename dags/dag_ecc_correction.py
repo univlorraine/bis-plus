@@ -41,7 +41,7 @@ _log = logging.getLogger(__name__)
 def _fetch_available_ecc_tables() -> tuple[list[str], list[str]]:
     """Retourne (tables_avec_ecc_query, tables_amue_uniquement) depuis splus_admin.amue_tables."""
     try:
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
         enabled = [t for t in TableConfigManager().get_tables_config() if t['enable']]
         with_ecc = [t['table_name'] for t in enabled if t.get('ecc_query')]
         amue_only = [t['table_name'] for t in enabled if not t.get('ecc_query')]

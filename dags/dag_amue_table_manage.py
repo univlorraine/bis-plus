@@ -74,7 +74,7 @@ def _fetch_table_choices() -> list:
     évolue au fil du temps (ajouts/retraits), donc cette liste n'est jamais
     figée en dur dans le code.
     """
-    from amue.application.table_config_manager import TableConfigManager
+    from common.application.table_config_manager import TableConfigManager
     return sorted(t['table_name'] for t in TableConfigManager().get_tables_config())
 
 

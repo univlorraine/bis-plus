@@ -272,7 +272,7 @@ class AMUETableVerifier:
         if not primary_keys:
             logger.warning(f"[SAVE_PK] PKs vides pour {table_name}, abandon")
             return
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
         TableConfigManager().save_primary_keys(table_name, primary_keys)
         logger.info(f"[SAVE_PK] SUCCESS - PKs sauvegardées pour {table_name}")
 

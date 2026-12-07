@@ -169,7 +169,7 @@ class AMUEMetadataManager:
         Returns:
             Métadonnées de la table ou None si non trouvée
         """
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
         try:
             table = TableConfigManager().get_table_metadata(table_name)
             if table is None:
@@ -197,5 +197,5 @@ class AMUEMetadataManager:
         Returns:
             True si réinitialisation réussie
         """
-        from amue.application.table_config_manager import TableConfigManager
+        from common.application.table_config_manager import TableConfigManager
         return TableConfigManager().reset_table_metadata(table_name)

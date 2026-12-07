@@ -1,14 +1,14 @@
 """
 Layer: application
 
-Gestionnaire de configuration des tables AMUE en base de données.
+Gestionnaire de configuration des tables suivies (AMUE et ECC) en base de données.
 
 ================================================================================
 RÔLE DU MODULE
 ================================================================================
 
-Remplace la variable Airflow 'amue_tables_to_import' par une table PostgreSQL
-dédiée : splus_admin.amue_tables
+Source unique de la configuration des tables suivies (AMUE et ECC), stockée dans
+la table : splus_admin.amue_tables
 
 Colonnes gérées :
     - table_name      : Nom de la table (PK)

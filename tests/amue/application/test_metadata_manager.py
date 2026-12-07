@@ -165,7 +165,7 @@ class TestMetadataManagerGetLastSuccess:
 class TestMetadataManagerGetTableMetadata:
     """Tests pour get_table_metadata"""
 
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_get_table_metadata_found(self, mock_tcm_cls):
         """Récupère les métadonnées d'une table (sans last_import)"""
         mock_tcm = MagicMock()
@@ -190,7 +190,7 @@ class TestMetadataManagerGetTableMetadata:
         assert result.primary_key == 'id'
         assert result.delta == 'date_modif'
 
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_get_table_metadata_not_found(self, mock_tcm_cls):
         """Retourne None si table non trouvée"""
         mock_tcm = MagicMock()
@@ -222,7 +222,7 @@ class TestMetadataManagerGetTableMetadata:
 class TestMetadataManagerResetTable:
     """Tests pour reset_table_metadata"""
 
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_reset_table_metadata_success(self, mock_tcm_cls):
         """Réinitialise les métadonnées d'une table"""
         mock_tcm = MagicMock()
@@ -237,7 +237,7 @@ class TestMetadataManagerResetTable:
         assert result is True
         mock_tcm.reset_table_metadata.assert_called_once_with('CSKS')
 
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_reset_table_metadata_not_found(self, mock_tcm_cls):
         """Retourne False si table non trouvée"""
         mock_tcm = MagicMock()
@@ -251,7 +251,7 @@ class TestMetadataManagerResetTable:
 
         assert result is False
 
-    @patch('amue.application.table_config_manager.TableConfigManager')
+    @patch('common.application.table_config_manager.TableConfigManager')
     def test_reset_table_metadata_error(self, mock_tcm_cls):
         """Retourne False en cas d'erreur"""
         mock_tcm = MagicMock()
