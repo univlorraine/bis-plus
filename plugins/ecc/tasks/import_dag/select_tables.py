@@ -3,10 +3,11 @@
 import logging
 from typing import List, Dict
 
-from airflow.sdk import task
+from airflow.sdk import task, get_current_context
 
 from common.application.bluegreen.bluegreen_manager import BlueGreenManager
 from common.infrastructure.database.hooks import create_postgres_hook
+from common.infrastructure.observability.logging_context import set_correlation_id
 from ecc.infrastructure.config.settings import ECCDefaults
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,14 @@ def select_tables() -> List[Dict]:
             'protected_source': str
         }
     """
+    try:
+        context = get_current_context()
+        run_id = context["dag_run"].run_id if context.get("dag_run") else "unknown"
+    except Exception as e:
+        logger.debug(f"[ECC] run_id non disponible dans le contexte: {e}")
+        run_id = "unknown"
+    set_correlation_id(run_id)
+
     manager = BlueGreenManager()
     active = manager.get_active_schema()
 
