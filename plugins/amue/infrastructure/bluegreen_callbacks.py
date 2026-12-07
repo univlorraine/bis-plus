@@ -9,12 +9,13 @@ concerne pas l'envoi d'email, il pilote l'orchestration blue/green via
 BlueGreenManager après un échec au niveau DAG.
 """
 import logging
-from typing import Any, Dict
+
+from airflow.sdk import Context
 
 logger = logging.getLogger(__name__)
 
 
-def dag_failure_rollback(context: Dict[str, Any]) -> None:
+def dag_failure_rollback(context: Context) -> None:
     """
     Callback Airflow niveau DAG pour le rollback blue/green après échec.
 
