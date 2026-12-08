@@ -296,9 +296,8 @@ La mise à jour du projet (code, dépendances, image Docker, schéma SQL applica
 métadonnées Airflow, variables) est entièrement décrite dans
 **[UPGRADE.md](UPGRADE.md)**, qui couvre :
 
-- la procédure automatisée `./manage.sh update [tag]` (cible toujours une release GitHub
-  publiée — jamais une branche ou un commit)
-- la procédure manuelle équivalente, étape par étape, si besoin d'auditer ou de dépanner
+- la procédure de mise à jour, étape par étape (checkout du tag, rebuild, migrations
+  SQL, redémarrage, import des variables)
 - comment écrire une migration SQL (`scripts/sql/migrations/`)
 - la marche à suivre en cas de rollback : DAG `amue_rollback` (problème de données après
   un import) versus rollback complet du projet (mauvaise release — code/schéma/dépendances)

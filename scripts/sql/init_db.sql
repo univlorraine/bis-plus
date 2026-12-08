@@ -153,7 +153,7 @@ CREATE TABLE IF NOT EXISTS splus_admin.amue_tables (
 
 -- ============================================================================
 -- SUIVI DES MIGRATIONS APPLICATIVES (scripts/sql/migrations/)
--- Alimentée par `./manage.sh db-migrate` (appelée par `./manage.sh update`)
+-- Alimentée par `./manage.sh db-migrate` (voir docs/UPGRADE.md)
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS splus_admin.schema_migrations (
     version     VARCHAR(10)  PRIMARY KEY,   -- ex. '0001'

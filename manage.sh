@@ -209,11 +209,6 @@ Commandes disponibles:
     db-restore [file]   Restaure une sauvegarde
     db-migrate          Applique les migrations SQL applicatives en attente
 
-  MISE À JOUR
-    update [tag]        Met à jour le projet vers un tag git (via git fetch/checkout)
-                        (sans argument : dernier tag ; --resume pour reprendre)
-                        Voir docs/UPGRADE.md pour la procédure complète
-
   MAINTENANCE
     cleanup-logs [days] Supprime les logs > N jours (défaut: 30)
     cleanup-db [days]   Purge les anciennes exécutions (défaut: 30)
@@ -285,8 +280,8 @@ _build_image_if_missing() {
 cmd_start() {
     log_info "Démarrage des services..."
     _build_image_if_missing
-    # Echec explicitement verifie et return 1 : appelee en condition de if dans cmd_update,
-    # qui ne doit pas croire a un succes a cause des commandes d'affichage qui suivent.
+    # Echec explicitement verifie et return 1 : la fonction peut etre appelee en condition
+    # de if, qui ne doit pas croire a un succes a cause des commandes d'affichage qui suivent.
     if ! $DOCKER_CMD up -d; then
         log_error "Échec du démarrage des services"
         return 1
@@ -308,8 +303,8 @@ cmd_start() {
 
 cmd_stop() {
     log_info "Arrêt des services..."
-    # Echec explicitement verifie et return 1 : appelee en condition de if dans cmd_update,
-    # qui ne doit pas croire a un succes a cause du log_success final.
+    # Echec explicitement verifie et return 1 : la fonction peut etre appelee en condition
+    # de if, qui ne doit pas croire a un succes a cause du log_success final.
     if ! $DOCKER_CMD stop; then
         log_error "Échec de l'arrêt des services"
         return 1
@@ -1372,8 +1367,8 @@ cmd_config_backup() {
 
     # Créer une archive
     log_info "Création de l'archive..."
-    # Echec explicitement verifie (et return 1 en premier relais) : cette fonction est appelee
-    # en condition de if dans cmd_update, qui ne doit pas croire a un succes si la derniere
+    # Echec explicitement verifie (et return 1 en premier relais) : cette fonction peut etre
+    # appelee en condition de if, qui ne doit pas croire a un succes si la derniere
     # commande de la fonction (le ls plus bas) reussit alors que le tar, lui, a echoue.
     if ! tar -czf "${backup_path}.tar.gz" -C "$backup_dir" "$backup_name"; then
         log_error "Échec de la création de l'archive de configuration"
@@ -2034,8 +2029,8 @@ cmd_db_backup() {
     local backup_file="${backup_dir}/${PG_DB}_${timestamp}.sql"
 
     log_info "Sauvegarde de la base de données ($PG_DB)..."
-    # Echec explicitement verifie et return 1 : cette fonction est appelee en condition de if
-    # dans cmd_update, qui ne doit pas croire a un succes a cause du log_success final.
+    # Echec explicitement verifie et return 1 : cette fonction peut etre appelee en
+    # condition de if, qui ne doit pas croire a un succes a cause du log_success final.
     if ! PGPASSWORD="$PG_PASSWORD" $DOCKER_CMD exec -T postgres-data pg_dump -U "$PG_USER" "$PG_DB" > "$backup_file"; then
         log_error "Échec de la sauvegarde de la base de données"
         rm -f "$backup_file"
@@ -2070,45 +2065,6 @@ cmd_db_restore() {
     log_info "Restauration de la base de données ($PG_DB)..."
     PGPASSWORD="$PG_PASSWORD" $DOCKER_CMD exec -T postgres-data psql -U "$PG_USER" -d "$PG_DB" < "$backup_file"
     log_success "Base de données restaurée"
-}
-
-# Résout/valide une release GitHub PUBLIÉE et expose le résultat dans les variables
-# globales GITHUB_RELEASE_TAG / GITHUB_RELEASE_NAME (vides + retour != 0 en cas d'échec).
-# - Sans argument : récupère la dernière release publiée
-# - Avec un tag    : vérifie qu'il correspond bien à une release publiée (pas une simple
-#                    branche ou un tag git quelconque) — la mise à jour ne doit cibler
-#                    que des releases GitHub.
-_resolve_github_release() {
-    local requested="${1:-}"
-    GITHUB_RELEASE_TAG=""
-    GITHUB_RELEASE_NAME=""
-
-    # Rapatrie les tags depuis le remote (utilise les credentials git existants —
-    # SSH, HTTPS avec credentials helper, etc. — aucun token supplémentaire requis)
-    log_info "Récupération des tags depuis le remote..."
-    if ! git fetch --tags --quiet 2>/dev/null; then
-        log_warning "'git fetch --tags' a échoué — utilisation des tags locaux uniquement"
-    fi
-
-    if [[ -n "$requested" ]]; then
-        # Vérifie que le tag demandé existe
-        if ! git rev-parse "$requested" > /dev/null 2>&1; then
-            log_error "Le tag '$requested' est introuvable (localement et après fetch)"
-            log_info "Tags disponibles : $(git tag --sort=-version:refname | head -10 | tr '\n' ' ')"
-            return 1
-        fi
-        GITHUB_RELEASE_TAG="$requested"
-    else
-        # Prend le tag le plus récent (tri sémantique)
-        GITHUB_RELEASE_TAG=$(git tag --sort=-version:refname 2>/dev/null | head -1)
-        if [[ -z "$GITHUB_RELEASE_TAG" ]]; then
-            log_error "Aucun tag trouvé dans le dépôt — créez une release/tag avant de lancer update"
-            return 1
-        fi
-    fi
-
-    # Pas de nom de release via git pur — GITHUB_RELEASE_NAME reste vide
-    return 0
 }
 
 # Demande interactivement la source d'API AMUE, met à jour la variable Airflow et le template.
@@ -2170,301 +2126,6 @@ with open('$template', 'w', encoding='utf-8') as f:
     f.write('\n')
 " && log_info "Template $template mis à jour"
     fi
-}
-
-# Synchronise les variables Airflow depuis config/airflow_variables.json de façon
-# "diff-based" : n'écrase JAMAIS une valeur existante, n'ajoute/ne met à jour que
-# les clés nouvelles ou dont la valeur a changé par rapport au référentiel versionné.
-# Les clés personnalisées par l'opérateur (absentes du template) sont préservées telles quelles.
-_sync_variables() {
-    local template="config/airflow_variables.json"
-    if [[ ! -f "$template" ]]; then
-        log_warning "$template introuvable — synchronisation des variables ignorée"
-        return 0
-    fi
-
-    local current_json
-    current_json=$($DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver airflow variables export - 2>/dev/null | _extract_json_payload)
-
-    # Garde-fou : si le JSON des variables actuelles est illisible (même après filtrage du bruit
-    # de log), on refuse de continuer plutôt que de laisser le script Python ci-dessous retomber
-    # silencieusement sur current={} — ce qui ferait traiter TOUTES les clés du template comme
-    # "NEW" et écraserait les valeurs personnalisées existantes (contraire à l'invariant documenté
-    # ci-dessus).
-    if ! echo "$current_json" | _host_python -c "import json,sys; json.load(sys.stdin)" 2>/dev/null; then
-        log_error "Impossible de lire les variables Airflow actuelles (sortie invalide) — synchronisation annulée par sécurité"
-        return 1
-    fi
-
-    local diff_output
-    diff_output=$(echo "$current_json" | _host_python -c "
-import json, sys
-
-with open('$template', encoding='utf-8') as f:
-    template = json.load(f)
-
-try:
-    current = json.load(sys.stdin)
-except Exception:
-    current = {}
-if isinstance(current, list):
-    current = {item['key']: item.get('val', '') for item in current}
-
-for key, new_val in template.items():
-    new_val = new_val if isinstance(new_val, str) else json.dumps(new_val)
-    if key not in current:
-        print(f'NEW\x1f{key}\x1f{new_val}')
-    elif current[key] != new_val:
-        print(f'CHANGED\x1f{key}\x1f{new_val}')
-" 2>/dev/null)
-
-    if [[ -z "$diff_output" ]]; then
-        log_info "Variables Airflow déjà à jour — rien à synchroniser"
-        return 0
-    fi
-
-    local action key value count=0
-    while IFS=$'\x1f' read -r action key value; do
-        [[ -z "$key" ]] && continue
-        if [[ "$action" == "NEW" ]]; then
-            log_info "  + nouvelle variable : $key"
-        else
-            log_info "  ~ variable mise à jour (template modifié) : $key"
-        fi
-        $DOCKER_CMD exec -T airflow-apiserver airflow variables set "$key" "$value" > /dev/null 2>&1
-        ((count+=1))
-    done <<< "$diff_output"
-
-    log_success "$count variable(s) synchronisée(s) depuis $template"
-}
-
-# Écrit le fichier marqueur de progression de cmd_update (étape atteinte + contexte de reprise/rollback)
-_update_write_marker() {
-    local marker="$1" step="$2" tag="$3" prev_ref="$4" db_backup="$5" config_backup="$6"
-    mkdir -p backups
-    cat > "$marker" << EOF
-UPDATE_LAST_STEP=$step
-UPDATE_TARGET_TAG=$tag
-UPDATE_PREVIOUS_REF=$prev_ref
-UPDATE_DB_BACKUP=$db_backup
-UPDATE_CONFIG_BACKUP=$config_backup
-EOF
-}
-
-# Affiche les instructions de reprise/rollback quand une étape de cmd_update échoue
-_update_fail() {
-    local marker="$1" step_num="$2" total_steps="$3" step_name="$4" \
-          tag="$5" prev_ref="$6" db_backup="$7" config_backup="$8"
-    _update_write_marker "$marker" "$((step_num - 1))" "$tag" "$prev_ref" "$db_backup" "$config_backup"
-    echo "" >&2
-    log_error "Mise à jour interrompue à l'étape $step_num/$total_steps ($step_name)."
-    log_info "Pour corriger le problème puis reprendre : ./manage.sh update $tag --resume"
-    log_info "Pour annuler complètement la mise à jour :"
-    log_info "  git checkout $prev_ref"
-    [[ -n "$db_backup" ]] && log_info "  ./manage.sh db-restore $db_backup"
-    [[ -n "$config_backup" ]] && log_info "  ./manage.sh config-restore $config_backup"
-    log_info "  ./manage.sh build && ./manage.sh start"
-}
-
-# Met à jour le PROJET DANS SON ENSEMBLE (code, dépendances/image Docker, schéma SQL
-# applicatif, métadonnées Airflow, variables Airflow) à partir d'un TAG GIT.
-# Utilise git fetch/checkout directement — aucun GITHUB_TOKEN requis.
-#   ./manage.sh update              -> prend le tag le plus récent (tri sémantique)
-#   ./manage.sh update v1.2.0       -> vérifie que v1.2.0 existe comme tag git
-#   ./manage.sh update v1.2.0 --resume -> reprend une mise à jour interrompue à l'étape v1.2.0
-cmd_update() {
-    local target="" resume=false
-    local arg
-    for arg in "$@"; do
-        case "$arg" in
-            --resume) resume=true ;;
-            *) [[ -z "$target" ]] && target="$arg" ;;
-        esac
-    done
-
-    local marker="backups/.update_in_progress"
-    local total_steps=9
-    local current_ref
-    current_ref=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)
-    [[ "$current_ref" == "HEAD" ]] && current_ref=$(git rev-parse --short HEAD 2>/dev/null)
-
-    local last_step=0 db_backup_file="" config_backup_file="" release_tag=""
-
-    if [[ "$resume" == true && -f "$marker" ]]; then
-        # shellcheck disable=SC1090
-        source "$marker"
-        last_step="${UPDATE_LAST_STEP:-0}"
-        db_backup_file="${UPDATE_DB_BACKUP:-}"
-        config_backup_file="${UPDATE_CONFIG_BACKUP:-}"
-        release_tag="${UPDATE_TARGET_TAG:-}"
-        current_ref="${UPDATE_PREVIOUS_REF:-$current_ref}"
-        log_info "Reprise d'une mise à jour interrompue après l'étape $last_step (marqueur : $marker)"
-        [[ -n "$target" && -n "$release_tag" && "$target" != "$release_tag" ]] \
-            && log_warning "Cible '$target' ignorée — reprise de la mise à jour vers '$release_tag' déjà en cours"
-        target="$release_tag"
-    fi
-
-    # ---- Étape 1/9 : résolution du tag cible + pré-checks ----
-    if [[ "$last_step" -lt 1 ]]; then
-        log_info "[ÉTAPE 1/$total_steps] Résolution du tag cible et vérifications préalables..."
-
-        if ! _resolve_github_release "$target"; then
-            return 1
-        fi
-        release_tag="$GITHUB_RELEASE_TAG"
-        log_success "Tag cible : $release_tag"
-
-        if [[ -n "$(git status --porcelain)" ]]; then
-            log_error "Arbre de travail git non propre — committez ou annulez vos changements avant la mise à jour"
-            git status --short
-            return 1
-        fi
-
-        log_info "Vérification de l'état de santé actuel (référence avant mise à jour)..."
-        cmd_health || log_warning "L'état de santé actuel n'est pas entièrement vert — la mise à jour peut tout de même continuer"
-
-        _update_write_marker "$marker" 1 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 1/$total_steps] déjà effectuée (reprise) — tag cible : $release_tag"
-    fi
-
-    # ---- Étape 2/9 : confirmation ----
-    if [[ "$last_step" -lt 2 ]]; then
-        log_info "[ÉTAPE 2/$total_steps] Confirmation..."
-
-        local current_version target_version
-        current_version=$(cat VERSION 2>/dev/null || echo "inconnue")
-        target_version=$(git show "${release_tag}:VERSION" 2>/dev/null || echo "inconnue")
-
-        echo "" >&2
-        log_info "Version actuelle  : $current_version (réf. git : $current_ref)"
-        log_info "Version cible     : $target_version (release : $release_tag)"
-        [[ -n "$GITHUB_RELEASE_NAME" ]] && log_info "Nom de la release : $GITHUB_RELEASE_NAME"
-
-        local migrations_dir="scripts/sql/migrations"
-        if [[ -d "$migrations_dir" ]]; then
-            local migration_count
-            migration_count=$(find "$migrations_dir" -maxdepth 1 -name '[0-9][0-9][0-9][0-9]_*.sql' 2>/dev/null | wc -l | tr -d ' ')
-            [[ "$migration_count" -gt 0 ]] && log_info "Migrations présentes dans le dépôt : $migration_count (statut exact vérifié à l'étape 8)"
-        fi
-
-        echo "" >&2
-        log_warning "Cette opération va arrêter les services, mettre à jour le code, reconstruire l'image,"
-        log_warning "appliquer les migrations SQL et redémarrer. Des sauvegardes seront créées avant toute action destructive."
-        echo -n "Continuer la mise à jour vers $release_tag ? (o/N) : " >&2
-        read -r _CONFIRM </dev/tty
-        if [[ ! "$_CONFIRM" =~ ^[oOyY]$ ]]; then
-            log_info "Mise à jour annulée"
-            return 0
-        fi
-
-        _update_write_marker "$marker" 2 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 2/$total_steps] déjà effectuée (reprise)"
-    fi
-
-    # ---- Étape 3/9 : sauvegardes ----
-    if [[ "$last_step" -lt 3 ]]; then
-        log_info "[ÉTAPE 3/$total_steps] Sauvegarde de la base de données et de la configuration..."
-        mkdir -p backups backups/config
-
-        if ! cmd_db_backup; then
-            _update_fail "$marker" 3 "$total_steps" "sauvegarde de la base de données" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        db_backup_file=$(ls -t backups/*.sql 2>/dev/null | head -1)
-
-        if ! cmd_config_backup; then
-            _update_fail "$marker" 3 "$total_steps" "sauvegarde de la configuration" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        config_backup_file=$(ls -t backups/config/*.tar.gz 2>/dev/null | head -1)
-
-        log_success "Sauvegardes prêtes : $db_backup_file / $config_backup_file"
-        _update_write_marker "$marker" 3 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 3/$total_steps] déjà effectuée (reprise) — sauvegardes : $db_backup_file / $config_backup_file"
-    fi
-
-    # ---- Étape 4/9 : arrêt des services ----
-    if [[ "$last_step" -lt 4 ]]; then
-        log_info "[ÉTAPE 4/$total_steps] Arrêt des services..."
-        if ! cmd_stop; then
-            _update_fail "$marker" 4 "$total_steps" "arrêt des services" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        _update_write_marker "$marker" 4 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 4/$total_steps] déjà effectuée (reprise)"
-    fi
-
-    # ---- Étape 5/9 : mise à jour du code ----
-    if [[ "$last_step" -lt 5 ]]; then
-        log_info "[ÉTAPE 5/$total_steps] Mise à jour du code vers $release_tag..."
-        if ! git checkout "$release_tag"; then
-            _update_fail "$marker" 5 "$total_steps" "checkout de la release '$release_tag'" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        log_success "Code à jour : $release_tag"
-        _update_write_marker "$marker" 5 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 5/$total_steps] déjà effectuée (reprise) — code déjà sur $release_tag"
-    fi
-
-    # ---- Étape 6/9 : reconstruction de l'image Docker ----
-    if [[ "$last_step" -lt 6 ]]; then
-        log_info "[ÉTAPE 6/$total_steps] Reconstruction de l'image Docker (code + dépendances Python)..."
-        if ! cmd_build; then
-            _update_fail "$marker" 6 "$total_steps" "reconstruction de l'image Docker" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        _update_write_marker "$marker" 6 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 6/$total_steps] déjà effectuée (reprise)"
-    fi
-
-    # ---- Étape 7/9 : redémarrage ----
-    if [[ "$last_step" -lt 7 ]]; then
-        log_info "[ÉTAPE 7/$total_steps] Redémarrage des services..."
-        log_info "Le service airflow-init exécute automatiquement 'airflow db migrate' au démarrage (_AIRFLOW_DB_MIGRATE=true)"
-        if ! cmd_start; then
-            _update_fail "$marker" 7 "$total_steps" "redémarrage des services" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        _update_write_marker "$marker" 7 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 7/$total_steps] déjà effectuée (reprise)"
-    fi
-
-    # ---- Étape 8/9 : migrations SQL applicatives + synchro variables ----
-    if [[ "$last_step" -lt 8 ]]; then
-        log_info "[ÉTAPE 8/$total_steps] Application des migrations SQL et synchronisation des variables Airflow..."
-        if ! cmd_db_migrate; then
-            _update_fail "$marker" 8 "$total_steps" "migrations SQL applicatives" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        # Configure la source API si pas encore définie (première mise à jour après ajout de la variable)
-        _configure_api_source
-        if ! _sync_variables; then
-            _update_fail "$marker" 8 "$total_steps" "synchronisation des variables Airflow" "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-            return 1
-        fi
-        _update_write_marker "$marker" 8 "$release_tag" "$current_ref" "$db_backup_file" "$config_backup_file"
-    else
-        log_info "[ÉTAPE 8/$total_steps] déjà effectuée (reprise)"
-    fi
-
-    # ---- Étape 9/9 : vérification finale ----
-    log_info "[ÉTAPE 9/$total_steps] Vérification finale..."
-    cmd_health
-    cmd_verify || log_warning "cmd_verify a signalé des avertissements — vérifiez la sortie ci-dessus"
-
-    rm -f "$marker"
-
-    echo "" >&2
-    log_success "Mise à jour terminée : $current_ref -> $release_tag"
-    log_info "Sauvegardes conservées : $db_backup_file / $config_backup_file"
-    log_info "Pour revenir en arrière si besoin, voir docs/UPGRADE.md (section Rollback)"
 }
 
 cmd_test() {
@@ -3078,7 +2739,6 @@ main() {
         db-backup)      cmd_db_backup "$@" ;;
         db-restore)     cmd_db_restore "$@" ;;
         db-migrate)     cmd_db_migrate "$@" ;;
-        update)         cmd_update "$@" ;;
 
         # Maintenance
         cleanup-logs)   cmd_cleanup_logs "$@" ;;

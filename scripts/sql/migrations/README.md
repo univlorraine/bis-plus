@@ -5,7 +5,7 @@ Ce répertoire contient les **migrations** du schéma applicatif (`splus_admin`,
 lors d'une montée de version (ajout de colonne, nouvel index, nouvelle table...).
 
 Les migrations sont suivies dans la table `splus_admin.schema_migrations` et appliquées
-via `./manage.sh db-migrate` (appelé automatiquement par `./manage.sh update`).
+via `./manage.sh db-migrate` (étape 3 de la procédure de mise à jour, voir `docs/UPGRADE.md`).
 
 ## Convention de nommage
 
@@ -76,4 +76,5 @@ en arrière au niveau du **projet dans son ensemble** (code + base + configurati
 1. Créer le fichier `NNNN_description.sql` avec le numéro suivant disponible
 2. Écrire un SQL idempotent (cf. patterns ci-dessus)
 3. Tester localement : `./manage.sh db-migrate` (rejouer la commande doit être un no-op)
-4. La migration sera appliquée automatiquement lors de la prochaine `./manage.sh update`
+4. La migration sera appliquée à la prochaine mise à jour (`./manage.sh db-migrate`,
+   voir `docs/UPGRADE.md`)

@@ -1,17 +1,16 @@
 # Guide de mise à jour — DemoDAGS
 
 Ce document décrit comment mettre à jour le projet vers une nouvelle version :
-procédure automatisée, procédure manuelle, migrations SQL applicatives,
-et rollback en cas de problème.
+procédure étape par étape, migrations SQL applicatives, et rollback en cas
+de problème.
 
 ## Table des matières
 
 1. [Avant de commencer](#1-avant-de-commencer)
-2. [Procédure automatisée (recommandée)](#2-procédure-automatisée-recommandée)
-3. [Procédure manuelle](#3-procédure-manuelle)
-4. [Migrations SQL applicatives](#4-migrations-sql-applicatives)
-5. [Rollback](#rollback)
-6. [Vérification post-mise-à-jour](#vérification-post-mise-à-jour)
+2. [Procédure de mise à jour](#2-procédure-de-mise-à-jour)
+3. [Migrations SQL applicatives](#3-migrations-sql-applicatives)
+4. [Rollback](#rollback)
+5. [Vérification post-mise-à-jour](#5-vérification-post-mise-à-jour)
 
 ---
 
@@ -34,45 +33,22 @@ Tous les services doivent être `healthy`. Si un import est en cours
 (`import_in_progress = true` dans `splus_admin.amue_state`), attendre
 qu'il se termine.
 
+**Vérifier s'il existe un guide de migration dédié** à la version cible
+(ex. [`Migration_1.0.2_to_1.0.3.md`](Migration_1.0.2_to_1.0.3.md)) : certaines
+versions demandent une manipulation manuelle **avant** cette procédure
+générique (ex. réinitialiser des données dérivées suite à un changement
+d'algorithme), sous peine de symptôme bloquant au redémarrage.
+
 **Identifier la release cible** :
 
 ```bash
-# Voir les releases disponibles
+# Voir les tags disponibles
 git tag -l --sort=-version:refname | head -10
-
-# Ou sur GitHub : releases publiées avec leurs notes de mise à jour
 ```
 
 ---
 
-## 2. Procédure automatisée (recommandée)
-
-```bash
-./manage.sh update [tag]
-```
-
-Sans `[tag]`, met à jour vers la dernière release publiée.
-
-Cette commande réalise dans l'ordre :
-
-| Étape | Action |
-|-------|--------|
-| 1 | `git fetch` + checkout du tag cible |
-| 2 | `docker compose build` (rebuild de l'image Airflow si `requirements.txt` a changé) |
-| 3 | `./manage.sh db-migrate` (applique les migrations SQL en attente) |
-| 4 | `docker compose up -d --wait` (redémarre tous les services) |
-| 5 | `airflow variables import config/airflow_variables.json` (ajoute les nouvelles variables sans écraser les existantes) |
-| 6 | Rapport de mise à jour |
-
-> La commande est idempotente : la rejouer après une erreur reprend
-> là où elle s'est arrêtée.
-
----
-
-## 3. Procédure manuelle
-
-À utiliser si `./manage.sh update` n'est pas disponible ou pour auditer
-chaque étape individuellement.
+## 2. Procédure de mise à jour
 
 ### Étape 1 — Récupérer le code
 
@@ -98,7 +74,7 @@ docker compose build --no-cache airflow-scheduler
 ./manage.sh db-migrate
 ```
 
-Voir section [4. Migrations SQL applicatives](#4-migrations-sql-applicatives)
+Voir section [3. Migrations SQL applicatives](#3-migrations-sql-applicatives)
 pour le détail du mécanisme.
 
 ### Étape 4 — Redémarrer les services
@@ -119,11 +95,11 @@ docker compose exec airflow-apiserver airflow variables import \
 
 ### Étape 6 — Vérifier
 
-Voir section [6. Vérification post-mise-à-jour](#6-vérification-post-mise-à-jour).
+Voir section [5. Vérification post-mise-à-jour](#5-vérification-post-mise-à-jour).
 
 ---
 
-## 4. Migrations SQL applicatives
+## 3. Migrations SQL applicatives
 
 Les évolutions du schéma applicatif (`splus_admin`, `splus_blue`/`splus_green`, etc.)
 sont gérées via des fichiers SQL dans `scripts/sql/migrations/`.
@@ -169,7 +145,7 @@ ne supprime jamais de données (UPSERT only).
 
 Deux cas distincts :
 
-### 5.1 Rollback de données (import foireux)
+### 4.1 Rollback de données (import foireux)
 
 Si un import vient de produire des données incorrectes, restaurer le
 schéma précédent sans toucher au code :
@@ -190,7 +166,7 @@ SELECT active_schema, last_switch_timestamp
   FROM splus_admin.amue_state WHERE id = 1;
 ```
 
-### 5.2 Rollback de release (mauvaise mise à jour)
+### 4.2 Rollback de release (mauvaise mise à jour)
 
 Si la mise à jour elle-même pose problème (bug de code, migration SQL
 défaillante, incompatibilité de dépendances) :
@@ -219,7 +195,7 @@ docker compose up -d --wait
 
 ---
 
-## 6. Vérification post-mise-à-jour
+## 5. Vérification post-mise-à-jour
 
 ```bash
 # Services
