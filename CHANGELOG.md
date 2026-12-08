@@ -15,6 +15,7 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Templates de mail migrés vers Jinja2, avec autoescape activé par défaut.
 - `is_safe_identifier()` ajoutée à `identifier_qualifier.py` : validation partagée des identifiants (table/colonne/PK) avant interpolation dans du DDL, utilisée par `AMUETableManager` et `ECCDataImporter`.
 - `./manage.sh validate-custom-views` : compile chaque vue custom (`scripts/sql/custom_views/*.sql`) contre le schéma actif sans rien appliquer (dry-run), via `ViewSwitcher.validate_custom_views()` — détecte la règle "pas de vue-de-vue" et les erreurs SQL réelles avant de déclencher `amue_refresh_views`.
+- DAG utilitaire `amue_validate_views` : même validation (dry-run) que `./manage.sh validate-custom-views`, avec listing en log de chaque vue en échec et sa raison, puis rapport récapitulatif par email via la nouvelle variable Airflow `amue_validate_views_recipients` (distincte de `amue_report_recipients`, exposée aussi dans le formulaire `amue_settings`).
 
 ### Changed
 
