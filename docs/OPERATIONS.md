@@ -86,6 +86,7 @@ Quand intervenir ?
 | `amue_correction_import`   | Ré-import AMUE pour des tables spécifiques     | Correction ciblée sans attendre l'heure planifiée          |
 | `amue_table_setup`         | Préparation des tables (structure, empreintes) | Après **toute** modification de la liste des tables        |
 | `amue_refresh_views`       | Recrée les vues SQL custom                     | Après ajout/modification d'un fichier `custom_views/*.sql` |
+| `amue_validate_views`      | Valide les vues SQL custom sans rien appliquer (dry-run) + rapport email | Avant de committer un fichier `custom_views/*.sql`, ou en vérification périodique |
 | `amue_sync_schemas`        | Synchronise blue ↔ green                       | Après une intervention manuelle sur un schéma              |
 | `amue_rollback`            | Repointe les vues vers l'état précédent        | En cas d'import foireux, avant le prochain import          |
 | `amue_status_monitor`      | Fenêtre de surveillance de l'API AMUE          | Rarement — surveillance avancée                            |
@@ -1292,6 +1293,7 @@ docker compose exec airflow-apiserver airflow dags list-runs \
 | `amue_post_import_dags`              | DAGs à chaîner après l'import       | `[]`         |
 | `amue_tables_to_purge`               | Tables purgées (TRUNCATE) avant import (JSON array) | `[]` |
 | `amue_report_recipients`             | Destinataires des rapports AMUE     | —            |
+| `amue_validate_views_recipients`     | Destinataires du rapport de validation des vues custom (`amue_validate_views`) | — |
 | `ecc_report_recipients`              | Destinataires des rapports ECC      | —            |
 
 Liste complète : `config/airflow_variables.json`.

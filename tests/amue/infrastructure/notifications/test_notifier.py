@@ -330,3 +330,58 @@ class TestNotificationServiceSpecializedNotifications:
         assert 'CSKS' in email.html_content
         assert 'BUKRS' in email.html_content
         assert 'timeout' in email.html_content
+
+
+@patch('common.infrastructure.config.airflow_helpers.AirflowVariableManager')
+@patch('amue.infrastructure.notifications.notifier.VarMgr')
+class TestNotifyCustomViewsValidation:
+    """
+    notify_custom_views_validation() utilise une variable Airflow dédiée
+    (`amue_validate_views_recipients`), distincte de `amue_report_recipients`
+    (self.recipients) utilisée par toutes les autres notifications.
+    """
+
+    def test_sends_to_dedicated_recipients_variable(self, mock_notifier_varmgr, mock_shared_varmgr):
+        mock_notifier_varmgr.get.side_effect = lambda key, default=None: {
+            'amue_report_recipients': 'generic@example.com',
+            'amue_validate_views_recipients': 'views-owner@example.com',
+        }.get(key, default)
+        mock_shared_varmgr.get.side_effect = lambda key, default=None: default
+
+        from amue.infrastructure.notifications.notifier import NotificationService
+
+        mock_email_service = MagicMock()
+        mock_email_service.send.return_value = True
+        service = NotificationService(email_service=mock_email_service)
+
+        result = service.notify_custom_views_validation({
+            'ok': 2,
+            'ko': 1,
+            'target_schema': 'splus_blue',
+            'files_processed': ['10_v_ok.sql'],
+            'files_failed': [{'filename': '20_v_bad.sql', 'error': 'colonne inconnue: foo'}],
+        })
+
+        assert result is True
+        email = mock_email_service.send.call_args[0][0]
+        assert email.to == ['views-owner@example.com']
+        assert 'v_bad' in email.html_content
+        assert 'colonne inconnue: foo' in email.html_content
+
+    def test_no_recipients_configured_skips_send(self, mock_notifier_varmgr, mock_shared_varmgr):
+        """Aucun envoi si `amue_validate_views_recipients` n'est pas configurée,
+        même si `amue_report_recipients` l'est (variables indépendantes)."""
+        mock_notifier_varmgr.get.side_effect = lambda key, default=None: {
+            'amue_report_recipients': 'generic@example.com',
+        }.get(key, default)
+        mock_shared_varmgr.get.side_effect = lambda key, default=None: default
+
+        from amue.infrastructure.notifications.notifier import NotificationService
+
+        mock_email_service = MagicMock()
+        service = NotificationService(email_service=mock_email_service)
+
+        result = service.notify_custom_views_validation({'ok': 1, 'ko': 0})
+
+        assert result is False
+        mock_email_service.send.assert_not_called()

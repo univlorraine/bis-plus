@@ -23,6 +23,7 @@
   "ecc_import_batch_size": "5000",
   "amue_reports_dir": "/opt/airflow/logs/reports",
   "amue_report_recipients": "",
+  "amue_validate_views_recipients": "",
   "ecc_report_recipients": "",
   "smtp_host": "mailhog",
   "smtp_port": "1025",

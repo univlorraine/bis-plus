@@ -286,6 +286,15 @@ def _v(key: str, default):
             type='string',
             description='Destinataires des rapports AMUE (emails séparés par virgule).',
         ),
+        'amue_validate_views_recipients': Param(
+            default=_v('amue_validate_views_recipients', ''),
+            type='string',
+            description=(
+                "Destinataires du rapport de validation des vues custom "
+                "(DAG amue_validate_views, emails séparés par virgule) — "
+                "liste distincte de amue_report_recipients."
+            ),
+        ),
         'ecc_report_recipients': Param(
             default=_v('ecc_report_recipients', ''),
             type='string',

@@ -16,6 +16,7 @@ Structure des templates :
     templates_discovery.py                — render_discovery_success (amue_table_discovery)
     templates_status.py                   — render_status_report    (amue_status_report)
     templates_table_manage.py             — render_table_manage_success (amue_table_manage)
+    templates_validate_views.py           — render_custom_views_validation (amue_validate_views)
 """
 from common.infrastructure.notifications.base_templates import BaseTemplates
 from amue.infrastructure.notifications.templates_error import ErrorTemplates
@@ -27,6 +28,7 @@ from amue.infrastructure.notifications.templates_setup import SetupTemplates
 from amue.infrastructure.notifications.templates_status import StatusReportTemplates
 from amue.infrastructure.notifications.templates_sync import SyncTemplates
 from amue.infrastructure.notifications.templates_table_manage import TableManageTemplates
+from amue.infrastructure.notifications.templates_validate_views import ValidateViewsTemplates
 
 
 class NotificationTemplates(
@@ -39,6 +41,7 @@ class NotificationTemplates(
     DiscoveryTemplates,
     StatusReportTemplates,
     TableManageTemplates,
+    ValidateViewsTemplates,
     BaseTemplates,
 ):
     """
@@ -54,4 +57,5 @@ class NotificationTemplates(
         render_discovery_success(context)      — découverte de tables AMUE
         render_status_report(context)          — état système à la demande
         render_table_manage_success(context)   — action de gestion de table
+        render_custom_views_validation(context) — validation des vues custom (dry-run)
     """
