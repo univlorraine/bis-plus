@@ -2539,7 +2539,21 @@ cmd_validate_custom_views() {
     log_info "Validation des vues custom (dry-run, rien n'est appliqué)..."
     echo ""
     local rc=0
-    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR airflow-apiserver \
+    # Script lancé en python nu (pas dans une tâche Airflow) : sous Airflow 3.x,
+    # BaseHook.get_connection() ne peut résoudre une connexion que via le canal
+    # superviseur d'une tâche en cours, ou via AIRFLOW_CONN_<CONN_ID> — jamais
+    # directement depuis la base de métadonnées. On récupère donc l'URI de la
+    # connexion via la CLI (qui, elle, lit la base de métadonnées) et on
+    # l'injecte en variable d'environnement pour ce seul exec.
+    local conn_uri
+    conn_uri=$($DOCKER_CMD exec -T airflow-apiserver sh -c \
+        "airflow connections get postgres_data -o json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[0][\"get_uri\"])'" \
+        2>/dev/null)
+    if [ -z "$conn_uri" ]; then
+        log_error "Impossible de récupérer la connexion Airflow 'postgres_data' (requise pour la validation)"
+        return 1
+    fi
+    $DOCKER_CMD exec -T -e AIRFLOW__LOGGING__LOGGING_LEVEL=ERROR -e AIRFLOW_CONN_POSTGRES_DATA="$conn_uri" airflow-apiserver \
         python /opt/airflow/scripts/lib/validate_custom_views.py || rc=$?
     return $rc
 }

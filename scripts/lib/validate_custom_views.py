@@ -22,7 +22,7 @@ from common.infrastructure.database.hooks import create_postgres_hook  # noqa: E
 def main() -> int:
     hook = create_postgres_hook()
 
-    active_schema = AdminStateManager(hook).get_bluegreen_state().active_schema
+    active_schema = AdminStateManager(hook).get_bluegreen_state().last_import_schema
     if not active_schema:
         print(
             "Aucun schéma actif dans splus_admin.amue_state — lancez d'abord un import "
