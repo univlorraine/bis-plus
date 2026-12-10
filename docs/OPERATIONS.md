@@ -274,6 +274,23 @@ plus des vues "1 pour 1" sur les tables AMUE.
    > `amue_refresh_views` rejette désormais automatiquement tout fichier qui
    > viole cette règle (sans l'exécuter) et le signale dans son rapport —
    > vous n'avez rien à vérifier manuellement avant de déclencher le DAG.
+   >
+   > Pourquoi `DROP VIEW` + `CREATE VIEW` et pas `CREATE OR REPLACE VIEW` :
+   > `CREATE OR REPLACE VIEW` impose que la nouvelle définition garde les
+   > mêmes colonnes, dans le même ordre et avec les mêmes types que
+   > l'ancienne (on peut seulement en ajouter à la fin) — contrainte
+   > incompatible avec une vue custom dont le `SELECT` peut changer
+   > librement d'une version à l'autre. `DROP`/`CREATE` n'a pas cette
+   > limite, mais a un effet de bord : PostgreSQL supprime au passage tout
+   > `GRANT` accordé **directement sur cette vue** (ex. un accès lecture
+   > donné à un outil de reporting via `GRANT SELECT ON splus.<vue> TO
+   > role_readonly`), alors que `CREATE OR REPLACE VIEW` l'aurait conservé.
+   > Les `ALTER DEFAULT PRIVILEGES` posés dans `scripts/sql/init_db.sql` ne
+   > compensent pas cette perte : ils ne s'appliquent qu'aux nouveaux objets
+   > créés par le rôle propriétaire pour les rôles désignés au moment de
+   > leur déclaration, pas à un `GRANT` ponctuel ajouté ensuite sur une vue
+   > précise. Tout `GRANT` direct sur une vue de `splus.*` ajouté hors de ce
+   > mécanisme doit donc être réappliqué manuellement après chaque switch.
 
 2. **Valider sans appliquer** (recommandé avant de committer le fichier) :
 
